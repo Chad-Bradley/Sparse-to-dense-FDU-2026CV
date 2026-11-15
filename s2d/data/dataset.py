@@ -9,18 +9,13 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from s2d.data.sparse import UniformSampling
+# 引入新的采样器
+from s2d.data.sparse import UniformSampling, DynamicUniformSampling, GridSampling
+# 引入平移变换
 from s2d.data.transforms import (
-    CenterCrop,
-    ColorJitter,
-    Compose,
-    HorizontalFlip,
-    Lighting,
-    Normalize,
-    Resize,
-    Rotate,
+    CenterCrop, ColorJitter, Compose, HorizontalFlip,
+    Lighting, Normalize, Resize, Rotate, RandomTranslate
 )
-
 
 def find_h5_files(root):
     """返回 <root>/<scene>/*.h5 的排序列表。
@@ -79,7 +74,9 @@ class NYUDataset(Dataset):
     def __init__(self, root, split, modality="rgbd", num_samples=500,
                  max_depth=-1.0, sparsifier="uniform",
                  output_size=(228, 304), augment=None,
-                 rgb_normalize=True, lighting_std=0.1):
+                 rgb_normalize=True, lighting_std=0.1, 
+                 # 新增参数：噪声强度
+                 depth_noise_std=0.0):
         assert split in ("train", "val"), "split 只能是 train/val"
         assert modality in ("rgb", "d", "rgbd"), \
             "modality 只能是 rgb/d/rgbd"
@@ -104,15 +101,21 @@ class NYUDataset(Dataset):
         self.lighting = (Lighting(lighting_std)
                          if lighting_std and lighting_std > 0 else None)
 
+        self.depth_noise_std = float(depth_noise_std)
+
         # rgb 模态不需要稀疏深度（上游也会把 num_samples 强制成 0）。
         self.sparsifier = None
         if modality in ("d", "rgbd") and num_samples > 0:
-            if sparsifier != "uniform":
-                raise ValueError("目前只实现 uniform 稀疏采样")
-            # Config 里用 -1 表示「不限制」，这里翻译成 np.inf 交给采样器。
             max_depth = np.inf if max_depth < 0 else float(max_depth)
-            self.sparsifier = UniformSampling(
-                num_samples, max_depth=max_depth)
+            # 根据传入的 sparsifier 名称选择采样器
+            if sparsifier == "uniform":
+                self.sparsifier = UniformSampling(num_samples, max_depth=max_depth)
+            elif sparsifier == "dynamic_uniform":
+                self.sparsifier = DynamicUniformSampling(100, 1000, max_depth=max_depth)
+            elif sparsifier == "grid":
+                self.sparsifier = GridSampling(step=10)
+            else:
+                raise ValueError("未知的 sparsifier: {}".format(sparsifier))
 
     def __len__(self):
         return len(self.files)
@@ -131,6 +134,9 @@ class NYUDataset(Dataset):
             s = np.random.uniform(1.0, 1.5)
             angle = np.random.uniform(-5.0, 5.0)
             do_flip = np.random.rand() < 0.5
+            # 新增：随机平移参数（在旋转、裁剪之前平移）
+            tx = np.random.randint(-20, 20)
+            ty = np.random.randint(-20, 20)
 
             # 图像放大 s 倍相当于相机拉近，深度应该除以 s 才能保持物理一致；
             # 否则同一物体在增广后深度和尺寸对不上，网络学到的是错误监督。
@@ -140,6 +146,7 @@ class NYUDataset(Dataset):
                 # 先缩到 250 高再旋转：旋转在原尺寸（480×640）上很慢，
                 # 这是上游为效率做的预处理。
                 Resize(250.0 / 480),
+                RandomTranslate(tx, ty), # <--- 插入平移
                 Rotate(angle),
                 Resize(s),
                 CenterCrop(self.output_size),
@@ -182,6 +189,16 @@ class NYUDataset(Dataset):
             mask = self.sparsifier(depth)
             sparse = np.zeros_like(depth)
             sparse[mask] = depth[mask]
+
+            # ---- 新增：给稀疏深度点加高斯噪声 ----
+            if self.augment and self.depth_noise_std > 0:
+                # 只对 mask 为 True 的点加噪声
+                noise = np.random.normal(0, self.depth_noise_std, size=sparse.shape)
+                sparse[mask] += noise[mask]
+                # 噪声可能导致深度变成负数，强制截断为 0（无效）或保留极小正数
+                sparse = np.clip(sparse, 0, None)
+            # ------------------------------------
+            
         else:
             sparse = None
 

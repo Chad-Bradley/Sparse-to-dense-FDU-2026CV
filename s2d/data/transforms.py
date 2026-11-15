@@ -224,3 +224,31 @@ class ColorJitter:
         for op in ops:
             pil = op(pil)
         return np.array(pil)
+
+class RandomTranslate:
+    """随机平移 (tx, ty)。
+       对深度图来说，平移出去的区域补 0（无效像素）。
+    """
+    def __init__(self, tx, ty):
+        self.tx = int(tx)
+        self.ty = int(ty)
+
+    def __call__(self, img):
+        h, w = img.shape[:2]
+        matrix = np.float32([[1, 0, self.tx], [0, 1, self.ty]])
+        
+        # 深度图如果是单通道 (H, W)，cv2.warpAffine 需要特殊处理
+        if img.ndim == 2:
+            return cv2.warpAffine(
+                img, matrix, (w, h),
+                flags=cv2.INTER_NEAREST,
+                borderMode=cv2.BORDER_CONSTANT,
+                borderValue=0
+            )
+        else:
+            return cv2.warpAffine(
+                img, matrix, (w, h),
+                flags=cv2.INTER_NEAREST,
+                borderMode=cv2.BORDER_CONSTANT,
+                borderValue=0
+            )

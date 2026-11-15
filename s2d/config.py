@@ -44,6 +44,8 @@ class Config:
     num_samples: int = 500
     max_depth: float = -1.0         # 负数表示不限制最大深度
     sparsifier: str = "uniform"
+    # 新增：深度噪声强度
+    depth_noise_std: float = 0.0    # 稀疏深度的高斯噪声标准差，0 = 关闭
     output_size: tuple = (228, 304)  # (H, W)，NYU 原始 480×640 经增广后的尺寸
     # RGB 预处理（与 Lua 原版对齐）：
     #   rgb_normalize  -> ImageNet mean/std 标准化（训练/验证都做）
