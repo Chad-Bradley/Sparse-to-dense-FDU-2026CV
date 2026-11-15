@@ -65,6 +65,13 @@ class Config:
     learned_upsample: bool = False
     invalid_mode: str = "zero"  # zero | sentinel | mask | sparse
     invalid_value: float = -1.0
+    # --- 网络结构消融（network-ablation 分支）---
+    multiscale: str = "none"        # none | aspp
+    unet_skips: bool = False        # 解码器与编码器 skip 融合
+    refiner: str = "none"           # none | cspn-lite
+    prop_kernel: int = 3
+    prop_steps: int = 3
+    preserve_sparse: bool = True
 
     # --- 优化 ---
     epochs: int = 15
@@ -83,6 +90,11 @@ class Config:
     metric_reduction: str = "image"
     workers: int = 10
     seed: int = 0
+    val_sampling_seed: int = 0
+    init_checkpoint: str = ""
+    refiner_only_epochs: int = 3
+    refiner_lr: float = 1e-3
+    joint_lr: float = 1e-4
 
     # --- 输出 ---
     out_dir: str = str(DEFAULT_RUNS_DIR)
@@ -91,6 +103,20 @@ class Config:
     save_samples: int = 8
 
     def __post_init__(self):
+        if self.multiscale not in ("none", "aspp"):
+            raise ValueError("multiscale must be none/aspp")
+        if self.refiner not in ("none", "cspn-lite"):
+            raise ValueError("refiner must be none/cspn-lite")
+        if self.unet_skips and self.decoder != "upproj":
+            raise ValueError("U-Net skips require decoder=upproj")
+        if self.prop_kernel < 3 or self.prop_kernel % 2 == 0 or self.prop_steps < 1:
+            raise ValueError("Propagation needs an odd kernel >= 3 and positive steps")
+        if self.refiner_only_epochs < 0 or self.epochs < 1 or self.lr_step < 1:
+            raise ValueError("Invalid epoch/scheduler settings")
+        if min(self.lr, self.refiner_lr, self.joint_lr) <= 0:
+            raise ValueError("Learning rates must be positive")
+        if self.val_sampling_seed < 0:
+            raise ValueError("val_sampling_seed must be nonnegative")
         # JSON 反序列化会把 tuple 变成 list；统一转回 tuple，便于比较和传给模型。
         if not isinstance(self.output_size, tuple):
             self.output_size = tuple(self.output_size)
@@ -110,6 +136,9 @@ class Config:
             conv1_init=self.conv1_init, bottleneck_kernel=self.bottleneck_kernel,
             learned_upsample=self.learned_upsample,
             invalid_mode=self.invalid_mode, invalid_value=self.invalid_value,
+            multiscale=self.multiscale, unet_skips=self.unet_skips,
+            refiner=self.refiner, prop_kernel=self.prop_kernel,
+            prop_steps=self.prop_steps, preserve_sparse=self.preserve_sparse,
         )
 
     def to_dict(self) -> dict:
