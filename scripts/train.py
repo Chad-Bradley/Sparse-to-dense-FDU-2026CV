@@ -76,6 +76,13 @@ def parse_args(argv=None):
                    help="关闭 ImageNet RGB 归一化（默认开启）")
     p.add_argument("--lighting-std", type=float, default=d.lighting_std,
                    help="AlexNet PCA 光照噪声强度，0 = 关闭（默认 0.1）")
+    p.add_argument("--translate-px", type=int, default=d.translate_px,
+                   help="训练时随机平移的最大像素数（tx, ty ~ U[-N, N]），0 = 关闭")
+    p.add_argument("--color-jitter", type=float, default=d.color_jitter,
+                   help="颜色抖动强度（亮度/对比度/饱和度共用），0 = 关闭（默认 0.4）")
+    p.add_argument("--no-geometric-aug", dest="geometric_aug", action="store_false",
+                   default=d.geometric_aug,
+                   help="关闭缩放/旋转/翻转/平移等几何增广")
     # 模型
     p.add_argument("-a", "--arch", default=d.arch, choices=["resnet18", "resnet50"])
     p.add_argument("-d", "--decoder", default=d.decoder,
@@ -164,6 +171,9 @@ def build_loaders(cfg, limit_train=0, limit_val=0):
         output_size=cfg.output_size,
         rgb_normalize=cfg.rgb_normalize,
         lighting_std=cfg.lighting_std,
+        translate_px=cfg.translate_px,
+        color_jitter=cfg.color_jitter,
+        geometric_aug=cfg.geometric_aug,
         depth_noise_std=cfg.depth_noise_std,
         val_sampling_seed=cfg.val_sampling_seed,
     )
@@ -250,6 +260,7 @@ def main():
         values.pop("limit_train")   # 试跑参数不进入正式 config
         values.pop("limit_val")
         cfg = Config(**values)
+        defaults = Config()
 
         run_name = cfg.run_name or "{}_{}_{}_s{}_{}".format(
             cfg.arch, cfg.decoder, cfg.modality,
@@ -260,11 +271,22 @@ def main():
             # TASK2 消融：目录名带上无效深度处理方式和是否使用学习上采样。
             run_name += "_{}{}".format(
                 cfg.invalid_mode, "_learned" if cfg.learned_upsample else "")
-            # 其他会影响结果的开关：采样方式和深度噪声。
+            # 其他会影响结果的开关：采样方式、深度噪声、随机平移。
             if cfg.sparsifier != "uniform":
                 run_name += "_sp{}".format(cfg.sparsifier)
             if cfg.depth_noise_std > 0:
                 run_name += "_dn{}".format(cfg.depth_noise_std)
+            if cfg.translate_px != defaults.translate_px:
+                run_name += "_tp{}".format(cfg.translate_px)
+            # 增广/预处理消融：光照、颜色抖动、归一化、几何增广。
+            if cfg.lighting_std != defaults.lighting_std:
+                run_name += "_ls{}".format(cfg.lighting_std)
+            if cfg.color_jitter != defaults.color_jitter:
+                run_name += "_cj{}".format(cfg.color_jitter)
+            if not cfg.rgb_normalize:
+                run_name += "_norm0"
+            if not cfg.geometric_aug:
+                run_name += "_geo0"
             # 多 seed 重复实验必须能从目录名区分（否则只能靠时间戳）。
             run_name += "_sd{}".format(cfg.seed)
         run_dir = Path(cfg.out_dir) / run_name

@@ -52,6 +52,12 @@ class Config:
     #   lighting_std   -> AlexNet PCA 光照噪声标准差，仅训练；0 = 关闭
     rgb_normalize: bool = True
     lighting_std: float = 0.1
+    # 训练时随机平移增广的最大像素数（tx, ty ~ U[-N, N]）；0 = 关闭
+    translate_px: int = 20
+    # 颜色抖动强度（亮度/对比度/饱和度共用）；0 = 关闭
+    color_jitter: float = 0.4
+    # 缩放 / 旋转 / 翻转 / 平移等几何增广的总开关
+    geometric_aug: bool = True
 
     # --- 模型（阶段 A 一律用上游仓库设置，不做改进）---
     arch: str = "resnet50"
@@ -117,6 +123,10 @@ class Config:
             raise ValueError("Learning rates must be positive")
         if self.val_sampling_seed < 0:
             raise ValueError("val_sampling_seed must be nonnegative")
+        if self.translate_px < 0:
+            raise ValueError("translate_px must be nonnegative")
+        if self.color_jitter < 0:
+            raise ValueError("color_jitter must be nonnegative")
         # JSON 反序列化会把 tuple 变成 list；统一转回 tuple，便于比较和传给模型。
         if not isinstance(self.output_size, tuple):
             self.output_size = tuple(self.output_size)

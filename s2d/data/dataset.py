@@ -75,6 +75,12 @@ class NYUDataset(Dataset):
                  max_depth=-1.0, sparsifier="uniform",
                  output_size=(228, 304), augment=None,
                  rgb_normalize=True, lighting_std=0.1,
+                 # 随机平移增广的最大像素数（tx, ty ~ U[-N, N]）；0 = 关闭
+                 translate_px=20,
+                 # 颜色抖动强度（亮度/对比度/饱和度共用）；0 = 关闭
+                 color_jitter=0.4,
+                 # 几何增广总开关（缩放/旋转/翻转/平移）
+                 geometric_aug=True,
                  # 稀疏深度噪声强度（0 = 关闭）
                  depth_noise_std=0.0,
                  # 验证集稀疏采样种子，保证每次评估的观测点一致
@@ -96,14 +102,18 @@ class NYUDataset(Dataset):
         # （调试增广本身时有用）。
         self.augment = (split == "train") if augment is None else bool(augment)
 
-        self.color_jitter = ColorJitter(brightness=0.4, contrast=0.4,
-                                        saturation=0.4)
+        self.color_jitter = (ColorJitter(brightness=color_jitter,
+                                         contrast=color_jitter,
+                                         saturation=color_jitter)
+                             if color_jitter > 0 else None)
+        self.geometric_aug = bool(geometric_aug)
         # 与 Lua 原版一致：RGB 先 /255，再做 Lighting（仅训练），
         # 最后做 ImageNet 归一化（训练/验证都做）。
         self.normalize = Normalize() if rgb_normalize else None
         self.lighting = (Lighting(lighting_std)
                          if lighting_std and lighting_std > 0 else None)
 
+        self.translate_px = int(translate_px)
         self.depth_noise_std = float(depth_noise_std)
 
         # rgb 模态不需要稀疏深度（上游也会把 num_samples 强制成 0）。
@@ -132,31 +142,35 @@ class NYUDataset(Dataset):
         随机量（缩放 s、角度、是否翻转）在这里采样一次，
         然后构造确定性的 Compose，分别调用两次。这是保证两幅图对齐的关键。
         """
-        if self.augment:
+        if self.augment and self.geometric_aug:
             # 随机缩放 + 旋转 + 翻转，参数范围与上游 nyu_dataloader 一致。
             s = np.random.uniform(1.0, 1.5)
             angle = np.random.uniform(-5.0, 5.0)
             do_flip = np.random.rand() < 0.5
-            # 新增：随机平移参数（在旋转、裁剪之前平移）
-            tx = np.random.randint(-20, 20)
-            ty = np.random.randint(-20, 20)
 
             # 图像放大 s 倍相当于相机拉近，深度应该除以 s 才能保持物理一致；
             # 否则同一物体在增广后深度和尺寸对不上，网络学到的是错误监督。
             depth = depth / s
 
-            transform = Compose([
+            layers = [
                 # 先缩到 250 高再旋转：旋转在原尺寸（480×640）上很慢，
                 # 这是上游为效率做的预处理。
                 Resize(250.0 / 480),
-                RandomTranslate(tx, ty), # <--- 插入平移
+            ]
+            if self.translate_px > 0:
+                # 在旋转、裁剪之前平移；超出边界的区域补 0（无效深度）。
+                tx = np.random.randint(-self.translate_px, self.translate_px + 1)
+                ty = np.random.randint(-self.translate_px, self.translate_px + 1)
+                layers.append(RandomTranslate(tx, ty))
+            layers += [
                 Rotate(angle),
                 Resize(s),
                 CenterCrop(self.output_size),
                 HorizontalFlip(do_flip),
-            ])
+            ]
+            transform = Compose(layers)
         else:
-            # 验证集：只缩放 + 中心裁剪，确定性变换。
+            # 验证集，或训练时 --no-geometric-aug：只缩放 + 中心裁剪。
             transform = Compose([
                 Resize(240.0 / 480),
                 CenterCrop(self.output_size),
@@ -174,7 +188,7 @@ class NYUDataset(Dataset):
         rgb, depth = self._geometry(rgb, depth)
 
         # 2) 颜色抖动只作用于 RGB，且发生在 /255 之前
-        if self.augment:
+        if self.augment and self.color_jitter is not None:
             rgb = self.color_jitter(rgb)
 
         # 3) RGB 到 [0, 1]；深度保持米制，不做归一化

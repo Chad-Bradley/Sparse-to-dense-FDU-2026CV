@@ -20,6 +20,8 @@
 #   GPU CONDA_ENV ARCH DECODER MODALITY SAMPLES EPOCHS BATCH_SIZE LR
 #   WORKERS CRITERION SEED PRETRAIN METRIC DATA DATA_ROOT S2D_DATA_ROOT
 #   TORCH_HOME S2D_RUNS RUN_NAME RESUME LIMIT_TRAIN LIMIT_VAL PRINT_FREQ
+#   TRANSLATE_PX LIGHTING_STD COLOR_JITTER GEOMETRIC_AUG RGB_NORMALIZE
+#   VAL_SAMPLING_SEED
 #
 # 数据路径优先级：DATA_ROOT > S2D_DATA_ROOT > <repo>/data/<DATA>。
 # 本仓库已从大仓库拆出，数据可以用软链接或环境变量指过去，例如：
@@ -47,6 +49,11 @@ BATCH_SIZE="${BATCH_SIZE:-8}"
 LR="${LR:-0.01}"
 WORKERS="${WORKERS:-10}"
 CRITERION="${CRITERION:-l1}"
+TRANSLATE_PX="${TRANSLATE_PX:-20}"
+LIGHTING_STD="${LIGHTING_STD:-0.1}"
+COLOR_JITTER="${COLOR_JITTER:-0.4}"
+GEOMETRIC_AUG="${GEOMETRIC_AUG:-1}"
+RGB_NORMALIZE="${RGB_NORMALIZE:-1}"
 SEED="${SEED:-0}"
 PRETRAIN="${PRETRAIN:-1}"
 METRIC="${METRIC:-image}"
@@ -136,6 +143,9 @@ CMD=(python -u -m scripts.train
      --batch-size "$BATCH_SIZE"
      --lr "$LR"
      --criterion "$CRITERION"
+     --translate-px "$TRANSLATE_PX"
+     --lighting-std "$LIGHTING_STD"
+     --color-jitter "$COLOR_JITTER"
      --metric-reduction "$METRIC"
      --workers "$WORKERS"
      --seed "$SEED"
@@ -152,6 +162,12 @@ CMD=(python -u -m scripts.train
 
 if [[ "$PRETRAIN" != "1" ]]; then
     CMD+=(--no-pretrain)
+fi
+if [[ "$GEOMETRIC_AUG" != "1" ]]; then
+    CMD+=(--no-geometric-aug)
+fi
+if [[ "$RGB_NORMALIZE" != "1" ]]; then
+    CMD+=(--no-rgb-normalize)
 fi
 if [[ -n "$RUN_NAME" ]]; then
     CMD+=(--run-name "$RUN_NAME")

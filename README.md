@@ -8,6 +8,8 @@ Sparse-to-Dense（NYU Depth V2）复现与实验代码。本仓库在基线上�
 - **network-ablation**：多尺度上下文、U-Net 跳连、CSPN-lite 精炼与分阶段训练。
 
 默认关闭所有结构改进，行为与原始 baseline 一致，旧 checkpoint 可以严格加载。
+全部实验选项（基线、损失、增强、上采样、无效点、结构改进）的汇总见
+[EXPERIMENT_OPTIONS.md](EXPERIMENT_OPTIONS.md)；
 结构改进的详细说明见 [NETWORK_ABLATIONS.md](NETWORK_ABLATIONS.md)，
 TASK2 的说明见 [TASK2.md](TASK2.md)。
 
@@ -19,6 +21,7 @@ TASK2 的说明见 [TASK2.md](TASK2.md)。
 ```
 s2d_baseline/
 ├── README.md                 本文件
+├── EXPERIMENT_OPTIONS.md     基线、损失、增强、上采样与结构选项汇总
 ├── NETWORK_ABLATIONS.md      网络结构改进、分阶段训练、八组消融
 ├── TASK2.md                  TASK2 上采样 / 无效点消融说明
 ├── requirements.txt          Python 依赖（torch 需按平台单独安装）
@@ -105,6 +108,11 @@ bash train.sh
 | `LR` | `0.01` | 初始学习率（每 5 epoch ×0.1） |
 | `WORKERS` | `10` | DataLoader worker 数 |
 | `CRITERION` | `l1` | `l1` / `mse` / `berhu` / `gradient` / `normal` / `log` / `scale_inv` |
+| `TRANSLATE_PX` | `20` | 训练时随机平移的最大像素数（`tx, ty ~ U[-N, N]`）；`0` = 关闭 |
+| `LIGHTING_STD` | `0.1` | AlexNet PCA 光照噪声强度；`0` = 关闭 |
+| `COLOR_JITTER` | `0.4` | 颜色抖动强度（亮度/对比度/饱和度共用）；`0` = 关闭 |
+| `GEOMETRIC_AUG` | `1` | `1` 开启缩放/旋转/翻转/平移；`0` 等价 `--no-geometric-aug` |
+| `RGB_NORMALIZE` | `1` | `1` 做 ImageNet 归一化；`0` 等价 `--no-rgb-normalize` |
 | `SEED` | `0` | 随机种子 |
 | `PRETRAIN` | `1` | `1` 加载 ImageNet 权重；`0` 等价 `--no-pretrain` |
 | `METRIC` | `image` | `image`（原版口径）/ `pixel`（按像素累计） |
@@ -152,6 +160,9 @@ bash train.sh --invalid-mode sparse --learned-upsample --depth-noise-std 0.05
 | `--depth-noise-std` | `0.0` | 稀疏深度高斯噪声标准差；`0` = 关闭 |
 | `--no-rgb-normalize` | 关闭 | 加了这个参数才关闭 ImageNet 归一化 |
 | `--lighting-std` | `0.1` | Lighting 强度；`0` = 关闭 |
+| `--translate-px` | `20` | 随机平移的最大像素数（`tx, ty ~ U[-N, N]`）；`0` = 关闭 |
+| `--color-jitter` | `0.4` | 颜色抖动强度（亮度/对比度/饱和度共用）；`0` = 关闭 |
+| `--no-geometric-aug` | 关闭 | 关掉缩放/旋转/翻转/平移等几何增广 |
 
 ### 模型（TASK2 消融）
 
@@ -220,7 +231,8 @@ bash train.sh --invalid-mode sparse --learned-upsample --depth-noise-std 0.05
 ```
 {arch}_{decoder}_{modality}_s{num_samples}_{criterion}
 _ms-{multiscale}_skip-{0|1}_ref-{refiner}_k{prop_kernel}_t{prop_steps}
-_{invalid_mode}[_learned][_sp{sparsifier}][_dn{depth_noise_std}]_sd{seed}
+_{invalid_mode}[_learned][_sp{sparsifier}][_dn{depth_noise_std}][_tp{translate_px}]
+[_ls{lighting_std}][_cj{color_jitter}][_norm0][_geo0]_sd{seed}
 ```
 
 其中：
@@ -228,6 +240,9 @@ _{invalid_mode}[_learned][_sp{sparsifier}][_dn{depth_noise_std}]_sd{seed}
 - `_learned` 只在 `--learned-upsample` 时出现；
 - `_sp...` 只在 `--sparsifier` 不是 `uniform` 时出现；
 - `_dn...` 只在 `--depth-noise-std > 0` 时出现；
+- `_tp...` 只在 `--translate-px` 不是默认值 20 时出现；
+- `_ls...` / `_cj...` 只在 `--lighting-std` / `--color-jitter` 不是默认值时出现；
+- `_norm0` 表示关闭了 ImageNet 归一化，`_geo0` 表示关闭了几何增广；
 - `_sd{seed}` 始终出现，方便 seed 0/1/2 的重复实验区分；
 - 目录已存在时追加 `_YYYYmmdd-HHMMSS`，不覆盖旧实验。
 
@@ -368,6 +383,14 @@ SAMPLES=200 bash train.sh
 
 # 不加载 ImageNet 权重
 PRETRAIN=0 bash train.sh
+
+# 数据增强消融：基线（归一化开、Lighting 关）
+LIGHTING_STD=0 bash train.sh
+
+# 只关几何增广 / 只关颜色抖动 / 完全关闭训练增广
+GEOMETRIC_AUG=0 bash train.sh
+COLOR_JITTER=0 bash train.sh
+GEOMETRIC_AUG=0 COLOR_JITTER=0 TRANSLATE_PX=0 LIGHTING_STD=0 bash train.sh
 
 # TASK2 消融
 bash train.sh --learned-upsample --invalid-mode sparse
