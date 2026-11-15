@@ -7,11 +7,14 @@
         --save-samples 16 --split val
 
 输出：
-    <checkpoint 所在目录>/eval/
+    <checkpoint 所在目录>/eval/<split>/<checkpoint名>_<refined|coarse>/
     ├── metrics.json
     ├── sample_000.png     RGB | SPARSE | GT | PRED
     ├── error_000.png      |PRED - GT| 误差图
     └── ...
+
+同一个 run 里的 best / joint_best / refiner_only_best 分别写到不同子目录，
+不会互相覆盖；metrics.json 里也会记录 checkpoint、epoch、split 等来源信息。
 
 稀疏输入、预测深度、真实深度都画在同一张图里，方便直接放进报告。
 """
@@ -20,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import os
+from datetime import datetime
 from pathlib import Path
 
 import torch
@@ -43,7 +47,7 @@ def parse_args():
     p.add_argument("--data-root", default="",
                    help="默认使用 checkpoint 里保存的 data_root")
     p.add_argument("--output-dir", default="",
-                   help="默认 <checkpoint 目录>/eval")
+                   help="默认 <checkpoint 目录>/eval/<split>/<checkpoint名>_<prediction>")
     p.add_argument("--save-samples", type=int, default=8,
                    help="保存多少张四联图，0 = 不保存")
     p.add_argument("--workers", type=int, default=4)
@@ -76,9 +80,10 @@ def main():
     cfg = Config.from_dict(ckpt["config"])
     data_root = args.data_root or cfg.data_root
 
+    ckpt_path = Path(args.checkpoint).resolve()
     out_dir = (Path(args.output_dir) if args.output_dir
-               else Path(args.checkpoint).resolve().parent / (
-                   "eval" if args.prediction == "refined" else "eval_coarse"))
+               else ckpt_path.parent / "eval" / args.split
+               / "{}_{}".format(ckpt_path.stem, args.prediction))
     out_dir.mkdir(parents=True, exist_ok=True)
 
     device = torch.device(args.device)
@@ -88,7 +93,9 @@ def main():
         max_depth=cfg.max_depth, sparsifier=cfg.sparsifier,
         output_size=cfg.output_size,
         rgb_normalize=cfg.rgb_normalize, lighting_std=cfg.lighting_std,
-        val_sampling_seed=cfg.val_sampling_seed)
+        val_sampling_seed=cfg.val_sampling_seed,
+        # 评估必须是确定性的：即使 --split train 也不要随机增广/光照噪声
+        augment=False)
     # batch 固定 1：方便逐张取 RGB/稀疏图，和上游验证设置也一致
     loader = DataLoader(dataset, batch_size=1, shuffle=False,
                         num_workers=args.workers, pin_memory=True)
@@ -127,6 +134,13 @@ def main():
                 saved += 1
 
     metrics = {
+        "checkpoint": str(ckpt_path),
+        "checkpoint_epoch": int(ckpt["epoch"]) + 1,
+        "split": args.split,
+        "prediction": args.prediction,
+        "num_images": len(dataset),
+        "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "config": cfg.to_dict(),
         "image": acc_img.compute(),
         "pixel": acc_pix.compute(),
     }

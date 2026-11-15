@@ -10,8 +10,8 @@ reduction="pixel"（常见的论文口径）
         RMSE = sqrt(Σ(pred-gt)² / N)
     对每张图的权重正比于其有效像素数。
 
-两者数值不同（见 FORMULAS.md 第 3 节），与 baseline 0.220 对比时
-必须用 image 口径。scripts/evaluate.py 会同时报告两套。
+两者数值不同，与 baseline 0.220 对比时必须用 image 口径。
+scripts/evaluate.py 会同时报告两套。
 """
 
 from __future__ import annotations

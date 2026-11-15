@@ -1,39 +1,78 @@
 # s2d_baseline
 
-网络结构改进（多尺度 / U-Net / CSPN-lite）、分阶段训练与消融实验见
-[NETWORK_ABLATIONS.md](NETWORK_ABLATIONS.md)。默认关闭所有结构改进，兼容原模型权重。
+Sparse-to-Dense（NYU Depth V2）复现与实验代码。本仓库在基线上融合了四部分工作：
+
+- **基线**：ResNet + 反卷积/UpProj 解码器，严格 N 点稀疏采样，image / pixel 两套指标口径；
+- **dev2（TASK2）**：上采样方式消融（`--learned-upsample`）与无效深度处理消融（`--invalid-mode`）；
+- **dev3**：多种损失函数（BerHu / Gradient / Normal / Log / Scale-Invariant）与数据增强（多采样器、深度噪声、随机平移）；
+- **network-ablation**：多尺度上下文、U-Net 跳连、CSPN-lite 精炼与分阶段训练。
+
+默认关闭所有结构改进，行为与原始 baseline 一致，旧 checkpoint 可以严格加载。
+结构改进的详细说明见 [NETWORK_ABLATIONS.md](NETWORK_ABLATIONS.md)，
+TASK2 的说明见 [TASK2.md](TASK2.md)。
+
+> 说明：旧文档中引用的 `DESIGN.md`、`FORMULAS.md` 不包含在本仓库里；
+> 指标口径见下文与 `s2d/metrics.py` 的 docstring。
 
 ## 目录结构
 
 ```
 s2d_baseline/
-├── DESIGN.md                 设计、指标口径、里程碑、待定决策
-├── FORMULAS.md               损失与指标的完整公式
-├── train.sh                  基础训练启动脚本（默认 upproj + rgbd + 500）
 ├── README.md                 本文件
+├── NETWORK_ABLATIONS.md      网络结构改进、分阶段训练、八组消融
+├── TASK2.md                  TASK2 上采样 / 无效点消融说明
+├── requirements.txt          Python 依赖（torch 需按平台单独安装）
+├── train.sh                  训练启动脚本（conda + GPU + 日志）
 ├── s2d/
-│   ├── config.py             配置 dataclass
-│   ├── utils.py              种子 / checkpoint / JSON
+│   ├── config.py             配置 dataclass（含 model_kwargs 统一映射）
+│   ├── utils.py              种子 / JSON / 运行环境快照
 │   ├── viz.py                四联图与误差图
 │   ├── analysis.py           边界 / 无纹理分桶
-│   ├── losses.py             MaskedL1 / MaskedMSE
+│   ├── losses.py             8 种带掩码损失
 │   ├── metrics.py            image / pixel 两种口径
 │   ├── engine.py             train / evaluate 循环
+│   ├── training.py           分阶段训练、冻结、初始化、RNG 快照
 │   ├── data/
-│   │   ├── dataset.py        NYU h5 Dataset
-│   │   ├── transforms.py     几何增广 + 颜色抖动
-│   │   └── sparse.py         严格 N 点稀疏采样
+│   │   ├── dataset.py        NYU h5 Dataset（增广 + 验证集固定采样）
+│   │   ├── transforms.py     几何增广 / 颜色抖动 / 随机平移
+│   │   └── sparse.py         uniform / dynamic_uniform / grid 采样
 │   └── models/
-│       ├── encoder.py        ResNet50（4 通道 conv1）
+│       ├── encoder.py        ResNet18/50（4 通道 conv1、skip 特征）
 │       ├── decoder.py        deconv2 / deconv3 / upconv / upproj
+│       ├── enhancements.py   多尺度上下文 / SkipFusion / CSPNLite
+│       ├── invalid_points.py 无效深度适配器（zero/sentinel/mask/sparse）
+│       ├── factory.py        Config → 模型（训练/评估/分析共用）
 │       └── sparse2dense.py   完整网络
 ├── scripts/
 │   ├── train.py              训练入口
-│   ├── evaluate.py           评估 + 四联图
+│   ├── evaluate.py           指标 + 四联图 + 误差图
 │   ├── analyze.py            边界 / 纹理分桶
+│   ├── ablate.py             network-ablation 实验矩阵
+│   ├── task2.py              TASK2 实验矩阵（24 组）
 │   └── debug_sample.py       单样本数据自检
 └── tests/                    单元测试
 ```
+
+## 安装与数据
+
+```bash
+# torch 按服务器 CUDA 版本单独安装，例如：
+#   python -m pip install torch==2.1.0 torchvision==0.16.0 \
+#       --index-url https://download.pytorch.org/whl/cu121
+python -m pip install -r requirements.txt
+```
+
+数据目录结构为 `<data-root>/{train,val}/<scene>/*.h5`，每个文件包含
+`rgb`（3×480×640 uint8）与 `depth`（480×640 float，单位米，0 表示无效）。
+数据根目录优先级：`--data-root` / `DATA_ROOT` > `S2D_DATA_ROOT` > `<repo>/data/nyudepthv2`。
+本仓库不包含 NYU h5 数据，可以用软链接或环境变量指过去：
+
+```bash
+ln -s /root/Test/data data
+# 或
+export S2D_DATA_ROOT=/root/DZQ/CV/sparse-to-dense.pytorch-master/data/nyudepthv2
+```
+
 ## 快速开始
 
 ```bash
@@ -44,16 +83,14 @@ bash train.sh
 `train.sh` 会自动完成：
 
 1. 定位并激活 conda（默认 `CONDA_ENV=s2d`）；
-2. 设置 `CUDA_VISIBLE_DEVICES`；
-3. 设置 `TORCH_HOME=/root/Test/hf_cache`；
-4. 设置 `S2D_RUNS=/root/Test/s2d_baseline_runs`；
-5. 检查数据目录和 CUDA；
-6. 把日志 tee 到 `$S2D_RUNS/logs/baseline_*.log`。
+2. 设置 `CUDA_VISIBLE_DEVICES` 与 `TORCH_HOME`；
+3. 设置输出根目录 `S2D_RUNS`（默认 `/root/Test/s2d_baseline_runs`）；
+4. 检查数据目录和 CUDA；
+5. 把日志 tee 到 `$S2D_RUNS/logs/`。
 
-训练输出默认在 `$S2D_RUNS`；直接 `python -m scripts.train` 时默认在
-`s2d_baseline/runs/`（根盘紧张，建议始终用 `train.sh` 或显式设 `S2D_RUNS`）。
+直接 `python -m scripts.train` 时输出默认在 `s2d_baseline/runs/`（已被 `.gitignore` 忽略）。
 
-## `train.sh` 全部环境变量
+## `train.sh` 环境变量
 
 | 变量 | 默认值 | 可选值 / 说明 |
 |---|---|---|
@@ -67,7 +104,7 @@ bash train.sh
 | `BATCH_SIZE` | `8` | 训练 batch |
 | `LR` | `0.01` | 初始学习率（每 5 epoch ×0.1） |
 | `WORKERS` | `10` | DataLoader worker 数 |
-| `CRITERION` | `l1` | `l1` / `l2` / `mse` |
+| `CRITERION` | `l1` | `l1` / `l2` / `mse` / `berhu` / `gradient` / `normal` / `log` / `scale_inv` |
 | `SEED` | `0` | 随机种子 |
 | `PRETRAIN` | `1` | `1` 加载 ImageNet 权重；`0` 等价 `--no-pretrain` |
 | `METRIC` | `image` | `image`（原版口径）/ `pixel`（按像素累计） |
@@ -78,20 +115,30 @@ bash train.sh
 | `S2D_RUNS` | `/root/Test/s2d_baseline_runs` | 训练输出根目录 |
 | `RUN_NAME` | 空 | 空 = 自动拼名；非空时作为输出子目录 |
 | `RESUME` | 空 | checkpoint 路径；续训时用 |
+| `INIT_CHECKPOINT` | 空 | 主网络权重；用于精炼实验或继续训练对照 |
+| `MULTISCALE` | `none` | `none` / `aspp` |
+| `UNET_SKIPS` | `0` | `1` 开启 U-Net 跳连（要求 `DECODER=upproj`） |
+| `REFINER` | `none` | `none` / `cspn-lite` |
+| `PROP_KERNEL` | `3` | CSPN-lite 传播核（奇数，≥3） |
+| `PROP_STEPS` | `3` | CSPN-lite 传播轮数 |
+| `PRESERVE_SPARSE` | `1` | `0` 等价 `--no-preserve-sparse` |
+| `REFINER_ONLY_EPOCHS` | `3` | 只训精炼头的轮数（需 `INIT_CHECKPOINT`） |
+| `REFINER_LR` | `0.001` | 冻结阶段学习率 |
+| `JOINT_LR` | `0.0001` | 联合微调 / 继续训练学习率 |
+| `VAL_SAMPLING_SEED` | `0` | 验证集稀疏采样种子（固定观测点） |
 | `LIMIT_TRAIN` | `0` | 只用前 N 张训练图（0 = 全量，试跑用） |
 | `LIMIT_VAL` | `0` | 只用前 N 张验证图（0 = 全量，试跑用） |
 | `PRINT_FREQ` | `50` | 每多少个 iter 打印一次 |
 | `LOG_DIR` | `$S2D_RUNS/logs` | 日志目录 |
 
-额外参数会原样追加到 Python 命令末尾：
+`train.sh` 没有专门的环境变量覆盖的开关（TASK2 的 `--invalid-mode`、
+`--learned-upsample`、`--depth-noise-std` 等）可以直接追加到命令末尾：
 
 ```bash
-bash train.sh --epochs 2 --workers 4
+bash train.sh --invalid-mode sparse --learned-upsample --depth-noise-std 0.05
 ```
 
-## `scripts/train.py` 全部命令行参数
-
-`train.sh` 已经封装了大部分；直接调用 Python 时可用下面这些。
+## `scripts/train.py` 命令行参数
 
 ### 数据
 
@@ -99,21 +146,36 @@ bash train.sh --epochs 2 --workers 4
 |---|---|---|
 | `--data-root` | `$S2D_DATA_ROOT` 或 `<repo>/data/nyudepthv2` | h5 根目录 |
 | `-m, --modality` | `rgbd` | `rgb` / `d` / `rgbd` |
-| `-s, --num-samples` | `500` | **严格无放回**采样 N 个点，不是概率采样 |
+| `-s, --num-samples` | `500` | **严格无放回**采样 N 个点 |
 | `--max-depth` | `-1.0` | 负数 = 不限制最大深度 |
-| `--sparsifier` | `uniform` | 目前只有 `uniform` |
+| `--sparsifier` | `uniform` | `uniform` / `dynamic_uniform` / `grid` |
+| `--depth-noise-std` | `0.0` | 稀疏深度高斯噪声标准差；`0` = 关闭 |
 | `--no-rgb-normalize` | 关闭 | 加了这个参数才关闭 ImageNet 归一化 |
 | `--lighting-std` | `0.1` | Lighting 强度；`0` = 关闭 |
 
-### 模型
+### 模型（TASK2 消融）
+
+| 参数 | 默认 | 可选值 / 说明 |
+|---|---|---|
+| `--learned-upsample` | 关闭 | 用学习上采样头替代 `conv3 + bilinear` |
+| `--invalid-mode` | `zero` | `zero` / `sentinel` / `mask` / `sparse` |
+| `--invalid-value` | `-1.0` | `sentinel` 模式填充的负值 |
+
+### 模型（结构改进）
 
 | 参数 | 默认 | 可选值 / 说明 |
 |---|---|---|
 | `-a, --arch` | `resnet50` | `resnet18` / `resnet50` |
 | `-d, --decoder` | `upproj` | `deconv2` / `deconv3` / `upconv` / `upproj` |
-| `--conv1-init` | `random` | `random`（与上游一致）/ `copy`（前三通道拷 ImageNet，第 4 通道置 0） |
+| `--conv1-init` | `random` | `random` / `copy` |
 | `--bottleneck-kernel` | `1` | 瓶颈卷积核；上游用 1，可试 3 |
 | `--no-pretrain` | 关闭 | 不加载 ImageNet 权重 |
+| `--multiscale` | `none` | `none` / `aspp` |
+| `--unet-skips` | 关闭 | U-Net 跳连；要求 `--decoder upproj` |
+| `--refiner` | `none` | `none` / `cspn-lite` |
+| `--prop-kernel` | `3` | 奇数且 ≥3 |
+| `--prop-steps` | `3` | 正整数 |
+| `--no-preserve-sparse` | 关闭 | 关闭精炼阶段的稀疏点回填 |
 
 ### 优化与指标
 
@@ -127,63 +189,95 @@ bash train.sh --epochs 2 --workers 4
 | `--weight-decay` | `1e-4` | weight decay |
 | `--lr-step` | `5` | 每多少个 epoch 衰减一次 |
 | `--lr-gamma` | `0.1` | 每次衰减乘数 |
-| `-c, --criterion` | `l1` | `l1` / `l2` / `mse` |
+| `-c, --criterion` | `l1` | `l1` / `l2` / `mse` / `berhu` / `gradient` / `normal` / `log` / `scale_inv` |
 | `--metric-reduction` | `image` | `image` / `pixel` |
 | `--workers` | `10` | DataLoader worker 数 |
 | `--seed` | `0` | 随机种子 |
+| `--val-sampling-seed` | `0` | 验证集稀疏采样种子 |
 
-### 输出与试跑
+### 分阶段训练与输出
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
+| `--init-checkpoint` | 空 | 主网络权重；开始精炼/继续训练实验 |
+| `--refiner-only-epochs` | `3` | 冻结主网络的轮数 |
+| `--refiner-lr` | `1e-3` | 冻结阶段学习率 |
+| `--joint-lr` | `1e-4` | 联合阶段 / 继续训练学习率 |
 | `--out-dir` | `s2d_baseline/runs`（或 `$S2D_RUNS`） | 输出根目录 |
 | `--run-name` | 空 | 空 = 自动拼名 |
 | `--print-freq` | `50` | 打印间隔 |
-| `--save-samples` | `8` | 目前训练脚本只解析，未使用；可视化由 `evaluate.py` 负责 |
+| `--save-samples` | `8` | 训练脚本只解析；可视化由 `evaluate.py` 负责 |
 | `--limit-train` | `0` | 只用前 N 张训练图（试跑） |
 | `--limit-val` | `0` | 只用前 N 张验证图（试跑） |
-| `--resume` | 空 | checkpoint 路径 |
+| `--resume` | 空 | checkpoint 路径；完整续训 |
 
 > `--limit-train` / `--limit-val` 不写进 config，只用于试跑。
 
-## 解码器选项
+## 输出目录与命名
 
-| 名称 | 每级操作 | 参数量（整体，ResNet50） |
-|---|---|---|
-| `deconv2` | ConvTranspose2d(k=2, s=2) → BN → ReLU | 约 28M |
-| `deconv3` | ConvTranspose2d(k=3, s=2, p=1, op=1) → BN → ReLU | 约 32M |
-| `upconv` | Unpool → 5×5 conv → BN → ReLU | 约 43M |
-| `upproj`（默认） | Unpool → 双分支 5×5/3×3 → 相加 → ReLU | 约 64M |
-
-四种都是 4 级、每级分辨率 ×2、通道 ÷2。
-
-## 输出目录
-
-`<out_dir>/<run_name>/`，其中 `run_name` 默认是：
+`<out_dir>/<run_name>/`。没有显式给 `--run-name` 时，目录名按以下顺序拼接：
 
 ```
 {arch}_{decoder}_{modality}_s{num_samples}_{criterion}
+_ms-{multiscale}_skip-{0|1}_ref-{refiner}_k{prop_kernel}_t{prop_steps}
+_{invalid_mode}[_learned][_sp{sparsifier}][_dn{depth_noise_std}]_sd{seed}
 ```
 
-目录已存在时会追加时间戳，不覆盖旧实验。
+其中：
 
-| 文件 | 内容 |
-|---|---|
-| `config.json` | 训练开始时的配置快照 |
-| `metrics.csv` | 每 epoch 一行：`epoch,lr,train_loss,train_rmse,train_absrel,val_rmse,val_absrel,val_mae,val_lg10,val_delta1,val_delta2,val_delta3` |
-| `last.pth.tar` | 最新 checkpoint（每 epoch 覆盖） |
-| `best.pth.tar` | 验证 RMSE 最小的 checkpoint |
+- `_learned` 只在 `--learned-upsample` 时出现；
+- `_sp...` 只在 `--sparsifier` 不是 `uniform` 时出现；
+- `_dn...` 只在 `--depth-noise-std > 0` 时出现；
+- `_sd{seed}` 始终出现，方便 seed 0/1/2 的重复实验区分；
+- 目录已存在时追加 `_YYYYmmdd-HHMMSS`，不覆盖旧实验。
 
-说明：这个 commit 的版本**没有** `best.txt`、进度条、`epoch_time`/预计总时长；
-那些是后来在 `s2d_repro` 里加的。best 选择标准是**验证集 image RMSE 最小**。
+显式 `--run-name` 时完全使用指定名字（`scripts/ablate.py`、`scripts/task2.py` 会自动把 seed 编进去）。
+
+一个 run 目录的内容：
+
+```
+<out_dir>/<run_name>/
+├── config.json                 训练配置快照
+├── run_info.json               git commit/dirty、环境、命令行、时间
+├── run_info_resume_*.json      每次续训的环境快照（仅 --resume）
+├── experiment.json             参数量、初始化来源、试跑截断
+├── initialization.json         仅 --init-checkpoint：权重加载报告
+├── metrics.csv                 每 epoch 一行
+├── summary.json                结束时：状态、耗时、best、各 checkpoint
+├── last.pth.tar                最新 epoch
+├── best.pth.tar                整个 run 的验证集 image RMSE 最优
+├── <stage>_best.pth.tar        每个训练阶段的最优（如 joint_best）
+├── eval/
+│   └── <split>/<checkpoint名>_<refined|coarse>/
+│       ├── metrics.json
+│       ├── sample_*.png
+│       └── error_*.png
+└── analysis/
+    └── <split>/<checkpoint名>/
+        ├── boundary.csv
+        └── texture.csv
+```
+
+`metrics.csv` 字段：`epoch, lr, stage, epoch_seconds, train_loss, train_rmse,
+train_absrel, val_rmse, val_absrel, val_mae, val_lg10, val_delta1/2/3`。
+best 选择标准是**验证集 image RMSE 最小**。
+
+`summary.json` 关键字段：`status`（completed / interrupted / failed）、
+`started_at` / `ended_at` / `total_seconds`、`best_rmse` / `best_epoch`、
+`last_metrics`、`checkpoints`、`git`、`argv`。
 
 ## 评估、分析与自检
 
 ```bash
-# 指标 + 四联图 + 误差图（默认写到 checkpoint 目录的 eval/）
+# 指标 + 四联图 + 误差图（默认写到 <run>/eval/val/best_refined/）
 python -m scripts.evaluate --checkpoint runs/<run>/best.pth.tar --save-samples 8
 
-# 边界 / 无纹理分桶（默认写到 checkpoint 目录的 analysis/）
+# 同一 run 的多个 checkpoint 互不覆盖
+python -m scripts.evaluate --checkpoint runs/<run>/joint_best.pth.tar
+python -m scripts.evaluate --checkpoint runs/<run>/joint_best.pth.tar \
+  --prediction coarse
+
+# 边界 / 无纹理分桶（默认写到 <run>/analysis/val/<checkpoint名>/）
 python -m scripts.analyze --checkpoint runs/<run>/best.pth.tar --bins 4 --stride 8
 
 # 单样本数据自检
@@ -194,11 +288,12 @@ python -m scripts.debug_sample --split val --index 0 --modality rgbd --num-sampl
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `--checkpoint` | 必填 | `best.pth.tar` 路径 |
-| `--split` | `val` | `train` / `val` |
+| `--checkpoint` | 必填 | checkpoint 路径 |
+| `--split` | `val` | `train` / `val`；评估时强制关闭增广 |
 | `--data-root` | checkpoint 里的配置 | 数据根目录 |
-| `--output-dir` | `<checkpoint 目录>/eval` | 输出目录 |
+| `--output-dir` | `<checkpoint 目录>/eval/<split>/<checkpoint名>_<prediction>` | 输出目录 |
 | `--save-samples` | `8` | 保存多少张四联图，0 = 不保存 |
+| `--prediction` | `refined` | `refined` / `coarse` |
 | `--workers` | `4` | DataLoader worker 数 |
 | `--device` | `cuda` | 计算设备 |
 
@@ -206,14 +301,49 @@ python -m scripts.debug_sample --split val --index 0 --modality rgbd --num-sampl
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `--checkpoint` | 必填 | `best.pth.tar` |
-| `--split` | `val` | `train` / `val` |
+| `--checkpoint` | 必填 | checkpoint 路径 |
+| `--split` | `val` | `train` / `val`；分析时强制关闭增广 |
 | `--data-root` | checkpoint 里的配置 | 数据根目录 |
-| `--output-dir` | `<checkpoint 目录>/analysis` | 输出目录 |
+| `--output-dir` | `<checkpoint 目录>/analysis/<split>/<checkpoint名>` | 输出目录 |
 | `--bins` | `4` | 分桶数 |
 | `--stride` | `8` | 每 N 个有效像素取 1 个；1 = 全量 |
 | `--workers` | `4` | DataLoader worker 数 |
 | `--device` | `cuda` | 计算设备 |
+
+`metrics.json` 除了 `image` / `pixel` 两套指标，还记录 `checkpoint`、
+`checkpoint_epoch`、`split`、`prediction`、`num_images`、`created_at` 和完整配置。
+
+## 实验矩阵
+
+### TASK2：上采样 + 无效点（24 组）
+
+```bash
+# 只打印命令
+python -m scripts.task2
+
+# 跑其中一组（名字不带 seed，脚本会自动加 _sd{seed}）
+python -m scripts.task2 --experiment t2_upproj_bilinear_zero --seed 0 --run
+```
+
+### network-ablation：结构消融 + 对照（12 组）
+
+```bash
+# 只打印命令：4 组主网络 + 4 组精炼 + 4 组继续训练对照
+python -m scripts.ablate --data-root /data/nyudepthv2 --out-dir runs/ablations
+
+# 实际执行；目录名包含 seed，重复实验请用 --prefix 或不同 --seed
+python -m scripts.ablate --data-root /data/nyudepthv2 --out-dir runs/ablations --execute
+```
+
+## 可复现性
+
+- `run_info.json` 记录 git commit 与 dirty 标记；**正式实验前请提交代码**，
+  否则结果无法追溯到具体版本。
+- 验证集稀疏点由 `--val-sampling-seed` 和样本索引固定，不受 epoch / worker 数影响。
+- 训练增广使用 DataLoader 的随机流；改变 `--workers` 或 `--seed` 会改变增广序列，
+  对比实验应保持两者一致。
+- 建议每个配置跑 seed 0/1/2，报告均值与标准差；目录名已包含 `_sd{seed}`。
+- CUDA 卷积本身仍可能非确定性，报告里注明即可。
 
 ## 单元测试
 
@@ -227,21 +357,25 @@ python -m unittest discover -s tests -v
 # 默认：upproj + rgbd + 500
 bash train.sh
 
-# 指定 GPU
+# 指定 GPU / 快速试跑
 GPU=3 bash train.sh
-
-# 快速试跑（几十秒）
 EPOCHS=1 WORKERS=0 LIMIT_TRAIN=64 LIMIT_VAL=64 bash train.sh
 
-# 换解码器 / 改 batch
+# 换解码器 / 改 batch / 200 点对照
 DECODER=deconv3 bash train.sh
 BATCH_SIZE=4 bash train.sh
-
-# 200 点对照
 SAMPLES=200 bash train.sh
 
 # 不加载 ImageNet 权重
 PRETRAIN=0 bash train.sh
+
+# TASK2 消融
+bash train.sh --learned-upsample --invalid-mode sparse
+
+# 结构改进：多尺度 + 跳连，然后冻结精炼
+MULTISCALE=aspp UNET_SKIPS=1 RUN_NAME=ms_skip_backbone bash train.sh
+REFINER=cspn-lite INIT_CHECKPOINT=runs/ms_skip_backbone/best.pth.tar \
+  RUN_NAME=ms_skip_refined bash train.sh
 
 # 续训
 RESUME=/root/Test/s2d_baseline_runs/<run>/last.pth.tar bash train.sh

@@ -33,6 +33,7 @@ import csv
 import os
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import torch
@@ -45,7 +46,8 @@ from s2d.losses import build_criterion
 from s2d.models.factory import build_model
 from s2d.training import (stage_for_epoch, stage_lr, make_optimizer,
                           initialize_weights, capture_rng, restore_rng)
-from s2d.utils import save_json, set_seed, worker_init_fn
+from s2d.utils import (collect_run_info, save_json, set_seed,
+                       worker_init_fn)
 
 CSV_FIELDS = [
     "epoch", "lr", "stage", "epoch_seconds",
@@ -232,6 +234,13 @@ def main():
         run_dir = Path(resume).resolve().parent
         start_epoch = int(ckpt["epoch"]) + 1
         best_rmse = float(ckpt["best_rmse"])
+        run_info = collect_run_info({
+            "run_name": run_dir.name,
+            "resume": True,
+            "resume_from": str(Path(resume).resolve()),
+        })
+        save_json(run_info, run_dir / "run_info_resume_{}.json".format(
+            time.strftime("%Y%m%d-%H%M%S")))
         print("=> 从 {} 恢复（已完成 epoch {}）".format(
             resume, int(ckpt["epoch"]) + 1))
         print("   恢复时使用 checkpoint 内的配置，命令行参数被忽略")
@@ -248,6 +257,16 @@ def main():
         if not cfg.run_name:
             run_name += "_ms-{}_skip-{}_ref-{}_k{}_t{}".format(
                 cfg.multiscale, int(cfg.unet_skips), cfg.refiner, cfg.prop_kernel, cfg.prop_steps)
+            # TASK2 消融：目录名带上无效深度处理方式和是否使用学习上采样。
+            run_name += "_{}{}".format(
+                cfg.invalid_mode, "_learned" if cfg.learned_upsample else "")
+            # 其他会影响结果的开关：采样方式和深度噪声。
+            if cfg.sparsifier != "uniform":
+                run_name += "_sp{}".format(cfg.sparsifier)
+            if cfg.depth_noise_std > 0:
+                run_name += "_dn{}".format(cfg.depth_noise_std)
+            # 多 seed 重复实验必须能从目录名区分（否则只能靠时间戳）。
+            run_name += "_sd{}".format(cfg.seed)
         run_dir = Path(cfg.out_dir) / run_name
         if run_dir.exists():
             # 不覆盖旧实验：同名目录存在时追加时间戳
@@ -255,10 +274,17 @@ def main():
                 run_name + "_" + time.strftime("%Y%m%d-%H%M%S"))
         run_dir.mkdir(parents=True, exist_ok=False)
         save_json(cfg.to_dict(), run_dir / "config.json")
+        save_json(collect_run_info({
+            "run_name": run_dir.name,
+            "resume": False,
+        }), run_dir / "run_info.json")
         start_epoch = 0
         best_rmse = float("inf")
 
+    commit = run_info["git"]["commit"]
     print("=> 输出目录: {}".format(run_dir))
+    print("=> git: {}{}".format(
+        commit[:8] or "(unknown)", "  [dirty]" if run_info["git"]["dirty"] else ""))
     print("=> 配置: {}".format(cfg.to_dict()))
 
     set_seed(cfg.seed)
@@ -312,67 +338,105 @@ def main():
     stage_best = ckpt.get("stage_best_rmse") if resume else None
     if stage_best is None:
         stage_best = float("inf")
-    for epoch in range(start_epoch, cfg.epochs):
-        stage = stage_for_epoch(cfg, epoch)
-        if stage != previous_stage:
-            optimizer = make_optimizer(model, cfg, epoch)
-            previous_stage = stage
-            stage_best = float("inf")
-        lr = stage_lr(cfg, epoch)
-        for group in optimizer.param_groups:
-            group["lr"] = lr
-        print("=> Stage: {}".format(stage))
-        print("\n=> Epoch {}/{}  lr {:.2e}".format(
-            epoch + 1, cfg.epochs, lr))
+    summary = {
+        "run_name": run_dir.name,
+        "status": "running",
+        "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "start_epoch": start_epoch,
+        "epochs_planned": cfg.epochs,
+        "resume": bool(resume),
+        "git": run_info["git"],
+        "argv": sys.argv,
+        "best_rmse": None,
+        "best_epoch": None,
+        "last_metrics": None,
+        "checkpoints": [],
+    }
+    loop_start = time.time()
+    best_epoch = None
+    try:
+        for epoch in range(start_epoch, cfg.epochs):
+            stage = stage_for_epoch(cfg, epoch)
+            if stage != previous_stage:
+                optimizer = make_optimizer(model, cfg, epoch)
+                previous_stage = stage
+                stage_best = float("inf")
+            lr = stage_lr(cfg, epoch)
+            for group in optimizer.param_groups:
+                group["lr"] = lr
+            print("=> Stage: {}".format(stage))
+            print("\n=> Epoch {}/{}  lr {:.2e}".format(
+                epoch + 1, cfg.epochs, lr))
 
-        t0 = time.time()
-        train_m = train_one_epoch(
-            model, train_loader, criterion, optimizer, device,
-            epoch=epoch, print_freq=cfg.print_freq,
-            reduction=cfg.metric_reduction)
-        # 验证 batch 固定为 1 时，image 口径与原始 Lua 完全一致
-        val_m = evaluate(model, val_loader, device,
-                         reduction=cfg.metric_reduction)
-        elapsed = time.time() - t0
+            t0 = time.time()
+            train_m = train_one_epoch(
+                model, train_loader, criterion, optimizer, device,
+                epoch=epoch, print_freq=cfg.print_freq,
+                reduction=cfg.metric_reduction)
+            # 验证 batch 固定为 1 时，image 口径与原始 Lua 完全一致
+            val_m = evaluate(model, val_loader, device,
+                             reduction=cfg.metric_reduction)
+            elapsed = time.time() - t0
 
-        is_best = val_m["rmse"] < best_rmse
-        if is_best:
-            best_rmse = val_m["rmse"]
-        is_stage_best = val_m["rmse"] < stage_best
-        stage_best = min(stage_best, val_m["rmse"])
+            is_best = val_m["rmse"] < best_rmse
+            if is_best:
+                best_rmse = val_m["rmse"]
+                best_epoch = epoch + 1
+            is_stage_best = val_m["rmse"] < stage_best
+            stage_best = min(stage_best, val_m["rmse"])
 
-        append_csv(csv_path, {
-            "epoch": epoch + 1,
-            "lr": lr,
-            "stage": stage,
-            "epoch_seconds": elapsed,
-            "train_loss": train_m["loss"],
-            "train_rmse": train_m["rmse"],
-            "train_absrel": train_m["absrel"],
-            "val_rmse": val_m["rmse"],
-            "val_absrel": val_m["absrel"],
-            "val_mae": val_m["mae"],
-            "val_lg10": val_m["lg10"],
-            "val_delta1": val_m["delta1"],
-            "val_delta2": val_m["delta2"],
-            "val_delta3": val_m["delta3"],
-        }, CSV_FIELDS)
+            append_csv(csv_path, {
+                "epoch": epoch + 1,
+                "lr": lr,
+                "stage": stage,
+                "epoch_seconds": elapsed,
+                "train_loss": train_m["loss"],
+                "train_rmse": train_m["rmse"],
+                "train_absrel": train_m["absrel"],
+                "val_rmse": val_m["rmse"],
+                "val_absrel": val_m["absrel"],
+                "val_mae": val_m["mae"],
+                "val_lg10": val_m["lg10"],
+                "val_delta1": val_m["delta1"],
+                "val_delta2": val_m["delta2"],
+                "val_delta3": val_m["delta3"],
+            }, CSV_FIELDS)
 
-        save_checkpoint(run_dir / "last.pth.tar", model, optimizer,
-                        epoch, best_rmse, cfg, train_loader, stage_best)
-        if is_best:
-            save_checkpoint(run_dir / "best.pth.tar", model, optimizer,
+            save_checkpoint(run_dir / "last.pth.tar", model, optimizer,
                             epoch, best_rmse, cfg, train_loader, stage_best)
-        if is_stage_best:
-            save_checkpoint(run_dir / (stage + "_best.pth.tar"), model, optimizer,
-                            epoch, best_rmse, cfg, train_loader, stage_best)
+            if is_best:
+                save_checkpoint(run_dir / "best.pth.tar", model, optimizer,
+                                epoch, best_rmse, cfg, train_loader, stage_best)
+            if is_stage_best:
+                save_checkpoint(run_dir / (stage + "_best.pth.tar"), model, optimizer,
+                                epoch, best_rmse, cfg, train_loader, stage_best)
 
-        print("   train loss {:.4f}  rmse {:.4f}  absrel {:.4f}".format(
-            train_m["loss"], train_m["rmse"], train_m["absrel"]))
-        print("   val   rmse {:.4f}  absrel {:.4f}  mae {:.4f}  "
-              "delta1 {:.4f}  ({:.0f}s){}".format(
-                  val_m["rmse"], val_m["absrel"], val_m["mae"],
-                  val_m["delta1"], elapsed, "  *best" if is_best else ""))
+            summary.update(best_rmse=best_rmse, best_epoch=best_epoch,
+                           last_metrics={"train": train_m, "val": val_m})
+
+            print("   train loss {:.4f}  rmse {:.4f}  absrel {:.4f}".format(
+                train_m["loss"], train_m["rmse"], train_m["absrel"]))
+            print("   val   rmse {:.4f}  absrel {:.4f}  mae {:.4f}  "
+                  "delta1 {:.4f}  ({:.0f}s){}".format(
+                      val_m["rmse"], val_m["absrel"], val_m["mae"],
+                      val_m["delta1"], elapsed, "  *best" if is_best else ""))
+    except KeyboardInterrupt:
+        summary["status"] = "interrupted"
+        raise
+    except BaseException:
+        summary["status"] = "failed"
+        raise
+    else:
+        summary["status"] = "completed"
+    finally:
+        summary["ended_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        summary["total_seconds"] = round(time.time() - loop_start, 1)
+        summary["checkpoints"] = sorted(
+            p.name for p in run_dir.glob("*.pth.tar"))
+        try:
+            save_json(summary, run_dir / "summary.json")
+        except OSError as exc:
+            print("! 写 summary.json 失败: {}".format(exc))
 
     print("\n=> 训练结束")
     print("   输出目录 : {}".format(run_dir))

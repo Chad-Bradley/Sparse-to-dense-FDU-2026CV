@@ -1,9 +1,15 @@
-"""通用工具：随机种子、目录、JSON、DataLoader worker 初始化。"""
+"""通用工具：随机种子、目录、JSON、运行环境快照、DataLoader worker 初始化。"""
 
 from __future__ import annotations
 
 import json
+import os
+import platform
 import random
+import socket
+import subprocess
+import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -49,3 +55,48 @@ def save_json(obj, path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(obj, f, indent=2, ensure_ascii=False)
+
+
+def _git(*args):
+    """执行一条 git 命令；不在仓库里或 git 不可用时返回空字符串。"""
+    try:
+        result = subprocess.run(
+            ["git"] + list(args), capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def collect_run_info(extra=None) -> dict:
+    """记录一次运行的环境快照，用于实验追溯（写进 run_info.json）。
+
+    关键字段是 git commit + dirty 标记：没有它，事后无法判断某个结果
+    到底由哪一份代码产生。`dirty` 只看已跟踪文件，避免本地的 runs/ 输出
+    把每次运行都标成「脏」。
+    """
+    commit = _git("rev-parse", "HEAD")
+    info = {
+        "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "argv": list(sys.argv),
+        "cwd": os.getcwd(),
+        "pid": os.getpid(),
+        "hostname": socket.gethostname(),
+        "platform": platform.platform(),
+        "python": sys.version.split()[0],
+        "git": {
+            "commit": commit,
+            "branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
+            "dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
+        },
+        "torch": torch.__version__,
+        "cuda_available": torch.cuda.is_available(),
+        "cuda_version": torch.version.cuda,
+        "cudnn_version": (torch.backends.cudnn.version()
+                          if torch.backends.cudnn.is_available() else None),
+        "devices": [torch.cuda.get_device_name(i)
+                    for i in range(torch.cuda.device_count())]
+                   if torch.cuda.is_available() else [],
+    }
+    if extra:
+        info.update(extra)
+    return info

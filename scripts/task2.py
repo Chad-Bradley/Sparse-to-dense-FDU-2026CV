@@ -22,7 +22,10 @@ def experiments():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--experiment", choices=list(experiments()))
+    parser.add_argument("--experiment", choices=list(experiments()),
+                        help="base name, e.g. t2_upproj_bilinear_zero")
+    parser.add_argument("--seed", type=int, default=0,
+                        help="random seed; appended to the run directory name")
     parser.add_argument("--run", action="store_true",
                         help="explicitly launch the selected experiment")
     args, extra = parser.parse_known_args()
@@ -31,9 +34,11 @@ def main():
     rows = experiments()
     names = [args.experiment] if args.experiment else rows
     for name in names:
+        run_name = "{}_sd{}".format(name, args.seed)
         command = [sys.executable, "-m", "scripts.train",
                    "--lighting-std", "0", "--criterion", "mse",
-                   "--num-samples", "500", "--run-name", name]
+                   "--num-samples", "500", "--seed", str(args.seed),
+                   "--run-name", run_name]
         command += rows[name] + extra
         print(shlex.join(command), flush=True)
         if args.run:

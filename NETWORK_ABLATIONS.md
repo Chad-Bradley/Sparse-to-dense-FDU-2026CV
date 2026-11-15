@@ -95,9 +95,10 @@ python -m scripts.ablate --data-root /data/nyudepthv2 --out-dir runs/ablations -
 四组主网络覆盖多尺度/跳连的所有组合；各自主网络 checkpoint 再用于有精炼和无精炼继续训练。
 无精炼对照继续微调 5 轮，与精炼实验的联合微调轮数一致。
 这不等于总计算量完全匹配：精炼实验还多了 3 轮冻结头训练，应在报告中标明。
-重新执行请换 `--prefix`，脚本会拒绝复用已存在的实验目录。
+目录名会自动带上 `_sd{seed}`；同 seed 重新执行请换 `--prefix`，脚本会拒绝复用已存在的实验目录。
 
-`config.json` 保存全部开关和初始化路径；`experiment.json` 记录参数量和试跑截断；
+`config.json` 保存全部开关和初始化路径；`run_info.json` 记录 git commit/dirty 与环境；
+`experiment.json` 记录参数量和试跑截断；`summary.json` 记录结束状态与 best；
 `metrics.csv` 记录阶段、学习率、耗时和指标。每阶段保存 `<stage>_best.pth.tar`，
 例如 `refiner_only_best.pth.tar` 与 `joint_best.pth.tar`；`best.pth.tar` 是整个新实验最优，
 不保证来自联合阶段。报告应分别列出原主网络、仅训精炼头后、联合微调后的结果。
@@ -107,8 +108,9 @@ python -m scripts.evaluate --checkpoint runs/ms_skip_backbone/best.pth.tar
 python -m scripts.evaluate --checkpoint runs/ms_skip_refined/refiner_only_best.pth.tar
 python -m scripts.evaluate --checkpoint runs/ms_skip_refined/joint_best.pth.tar
 # 同一个精炼 checkpoint 的粗预测，可判断联合微调后的主网络变化
+# 默认输出到 eval/val/<checkpoint名>_<refined|coarse>/，不会覆盖 refined 的结果
 python -m scripts.evaluate --checkpoint runs/ms_skip_refined/joint_best.pth.tar \
-  --prediction coarse --output-dir runs/ms_skip_refined/eval_coarse
+  --prediction coarse
 python -m scripts.analyze --checkpoint runs/ms_skip_refined/joint_best.pth.tar
 ```
 
@@ -127,9 +129,9 @@ python -m scripts.ablate --data-root /data/nyudepthv2 --out-dir runs/smoke \
   --limit-train 4 --limit-val 2 --backbone-epochs 1 \
   --refiner-epochs 1 --joint-epochs 1 --execute
 
-python -m scripts.train --resume runs/smoke/smoke_ms0_skip0_refined/refiner_only_best.pth.tar \
+python -m scripts.train --resume runs/smoke/smoke_ms0_skip0_sd0_refined/refiner_only_best.pth.tar \
   --limit-train 4 --limit-val 2
-python -m scripts.evaluate --checkpoint runs/smoke/smoke_ms0_skip0_refined/joint_best.pth.tar \
+python -m scripts.evaluate --checkpoint runs/smoke/smoke_ms0_skip0_sd0_refined/joint_best.pth.tar \
   --data-root /data/nyudepthv2 --save-samples 2
 ```
 

@@ -6,7 +6,7 @@
     python -m scripts.analyze --checkpoint ... --bins 5 --stride 4
 
 输出：
-    终端两张表 + <checkpoint 目录>/analysis/
+    终端两张表 + <checkpoint 目录>/analysis/<split>/<checkpoint名>/
         boundary.csv   按 GT 深度梯度分桶
         texture.csv    按 RGB 局部方差分桶
 
@@ -47,7 +47,7 @@ def parse_args():
     p.add_argument("--split", default="val", choices=["train", "val"])
     p.add_argument("--data-root", default="")
     p.add_argument("--output-dir", default="",
-                   help="默认 <checkpoint 目录>/analysis")
+                   help="默认 <checkpoint 目录>/analysis/<split>/<checkpoint名>")
     p.add_argument("--bins", type=int, default=4)
     p.add_argument("--stride", type=int, default=8,
                    help="每 N 个有效像素取 1 个，控制内存；1 = 全量")
@@ -80,8 +80,9 @@ def main():
     ckpt = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     cfg = Config.from_dict(ckpt["config"])
     data_root = args.data_root or cfg.data_root
+    ckpt_path = Path(args.checkpoint).resolve()
     out_dir = (Path(args.output_dir) if args.output_dir
-               else Path(args.checkpoint).resolve().parent / "analysis")
+               else ckpt_path.parent / "analysis" / args.split / ckpt_path.stem)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     device = torch.device(args.device)
@@ -91,7 +92,9 @@ def main():
         max_depth=cfg.max_depth, sparsifier=cfg.sparsifier,
         output_size=cfg.output_size,
         rgb_normalize=cfg.rgb_normalize, lighting_std=cfg.lighting_std,
-        val_sampling_seed=cfg.val_sampling_seed)
+        val_sampling_seed=cfg.val_sampling_seed,
+        # 分析必须是确定性的：即使 --split train 也不要随机增广/光照噪声
+        augment=False)
     loader = DataLoader(dataset, batch_size=1, shuffle=False,
                         num_workers=args.workers, pin_memory=True)
 

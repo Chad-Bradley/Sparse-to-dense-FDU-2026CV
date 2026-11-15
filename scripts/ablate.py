@@ -26,7 +26,9 @@ def experiment_commands(args):
     if args.limit_val:
         common += ["--limit-val", str(args.limit_val)]
     for ms, skip in itertools.product((False, True), repeat=2):
-        name = "{}_ms{}_skip{}".format(args.prefix, int(ms), int(skip))
+        # seed 编进目录名：多 seed 重复实验不会撞目录、也不会只剩时间戳。
+        name = "{}_ms{}_skip{}_sd{}".format(
+            args.prefix, int(ms), int(skip), args.seed)
         structure = ["--multiscale", "aspp" if ms else "none"]
         if skip:
             structure.append("--unet-skips")

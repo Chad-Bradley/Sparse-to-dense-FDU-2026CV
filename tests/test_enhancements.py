@@ -315,9 +315,9 @@ class TestEnhancements(unittest.TestCase):
                 with mock.patch("sys.argv", ["analyze", "--checkpoint", str(last),
                                              "--workers", "0", "--device", "cpu", "--bins", "2"]):
                     analyze.main()
-                self.assertTrue((root / "runs/refined/eval/metrics.json").is_file())
-                self.assertTrue((root / "runs/refined/eval_coarse/metrics.json").is_file())
-                self.assertTrue((root / "runs/refined/analysis/boundary.csv").is_file())
+                self.assertTrue((root / "runs/refined/eval/val/last_refined/metrics.json").is_file())
+                self.assertTrue((root / "runs/refined/eval/val/last_coarse/metrics.json").is_file())
+                self.assertTrue((root / "runs/refined/analysis/val/last/boundary.csv").is_file())
 
 
 if __name__ == "__main__":

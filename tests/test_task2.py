@@ -173,10 +173,15 @@ class TestTask2Models(unittest.TestCase):
                     evaluate.main()
                 with patch("sys.argv", ["analyze"] + common):
                     analyze.main()
-            metrics = json.loads((root / "eval" / "metrics.json").read_text())
+            # evaluate/analyze 默认按 <split>/<checkpoint名> 分目录，
+            # 避免同一 run 里多个 checkpoint 的评估结果互相覆盖。
+            eval_dir = root / "eval" / "val" / "model_refined"
+            metrics = json.loads((eval_dir / "metrics.json").read_text())
             self.assertTrue(np.isfinite(metrics["image"]["rmse"]))
-            self.assertTrue((root / "analysis" / "boundary.csv").exists())
-            self.assertTrue((root / "analysis" / "texture.csv").exists())
+            self.assertEqual(metrics["prediction"], "refined")
+            analysis_dir = root / "analysis" / "val" / "model"
+            self.assertTrue((analysis_dir / "boundary.csv").exists())
+            self.assertTrue((analysis_dir / "texture.csv").exists())
 
 
 if __name__ == "__main__":
