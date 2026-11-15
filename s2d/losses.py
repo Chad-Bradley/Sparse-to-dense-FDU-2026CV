@@ -5,10 +5,26 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+EPS = 1e-6
+
+
 def _masked_mean(diff, mask):
     if not mask.any():
         return diff.sum() * 0.0
     return diff[mask].mean()
+
+
+def _positive_for_log(pred, eps=EPS):
+    """把 pred 限制为可取 log 的正数，并返回修复零梯度死区的 hinge 项。
+
+    前向：pred >= eps 时原样返回，pred < eps 时截断为 eps。
+
+    反向：`clamp(min=eps)` 在 pred < eps 处梯度为 0，这些像素会形成
+    死区，永远学不回来。额外返回的 `relu(eps - pred)` 在该区间提供
+    恒为 -1 的梯度，把负预测往正区间推；它是有界的线性项，不会像
+    「直通 clamp」那样在 log(eps) 处产生 1/eps 量级的数值爆炸。
+    """
+    return pred.clamp(min=eps), (eps - pred).clamp(min=0)
 
 class MaskedL1Loss(nn.Module):
     def forward(self, pred, target):
@@ -98,43 +114,46 @@ class MaskedNormalLoss(nn.Module):
 
 
 class MaskedLogLoss(nn.Module):
-    """对数深度损失"""
+    """对数深度损失。
+
+    取 log 前用 `_positive_for_log` 保证 pred 为正；pred <= 0 的像素
+    通过 hinge 项获得有效梯度，不会停在原地。
+    """
     def forward(self, pred, target):
         mask = target > 0
         if not mask.any():
             return pred.sum() * 0.0
         
-        eps = 1e-6
-        # 核心修复：确保 pred 在取对数前大于 0，防止 nan
-        safe_pred = F.relu(pred) + eps 
+        safe_pred, push = _positive_for_log(pred)
         diff = torch.abs(torch.log(safe_pred) - torch.log(target))
-        return _masked_mean(diff, mask)
+        return _masked_mean(diff, mask) + _masked_mean(push, mask)
 
 
 class MaskedScaleInvariantLoss(nn.Module):
-    """尺度不变损失 (Scale-Invariant)"""
+    """尺度不变损失 (Scale-Invariant)。
+
+    与 log 损失相同：`_positive_for_log` 在前向截断，反向用 hinge
+    项修复 pred <= 0 的零梯度死区。
+    """
     def forward(self, pred, target):
         mask = target > 0
         if not mask.any():
             return pred.sum() * 0.0
         
-        eps = 1e-6
-        # 核心修复：确保 pred 在取对数前大于 0，防止 nan
-        safe_pred = F.relu(pred) + eps
-        
+        safe_pred, push = _positive_for_log(pred)
+
         # 只对有效像素计算 log 差值
         d = torch.log(safe_pred[mask]) - torch.log(target[mask])
-        n = d.numel()
         loss = (d ** 2).mean() - 0.5 * (d.mean() ** 2)
         
         # 理论上 loss 可能因为浮点误差略微小于 0，约束一下
-        return torch.clamp(loss, min=0.0)
+        return torch.clamp(loss, min=0.0) + push[mask].mean()
 
 def build_criterion(name):
     name = name.lower()
     if name == "l1":
         return MaskedL1Loss()
-    if name in ("l2", "mse"):
+    if name == "mse":
         return MaskedMSELoss()
     if name == "berhu":
         return MaskedBerHuLoss()

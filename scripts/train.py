@@ -107,9 +107,9 @@ def parse_args(argv=None):
     p.add_argument("--weight-decay", type=float, default=d.weight_decay)
     p.add_argument("--lr-step", type=int, default=d.lr_step)
     p.add_argument("--lr-gamma", type=float, default=d.lr_gamma)
-    # --- 损失函数：基础两项 + dev3 扩展的五种 ---
+    # --- 损失函数：基础 L1 / MSE + dev3 扩展的五种 ---
     p.add_argument("-c", "--criterion", default=d.criterion,
-                   choices=["l1", "l2", "mse", "berhu", "gradient",
+                   choices=["l1", "mse", "berhu", "gradient",
                             "normal", "log", "scale_inv"])
     p.add_argument("--metric-reduction", default=d.metric_reduction,
                    choices=["image", "pixel"],

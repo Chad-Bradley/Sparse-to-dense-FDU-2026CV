@@ -28,7 +28,7 @@ s2d_baseline/
 │   ├── utils.py              种子 / JSON / 运行环境快照
 │   ├── viz.py                四联图与误差图
 │   ├── analysis.py           边界 / 无纹理分桶
-│   ├── losses.py             8 种带掩码损失
+│   ├── losses.py             7 种带掩码损失
 │   ├── metrics.py            image / pixel 两种口径
 │   ├── engine.py             train / evaluate 循环
 │   ├── training.py           分阶段训练、冻结、初始化、RNG 快照
@@ -104,7 +104,7 @@ bash train.sh
 | `BATCH_SIZE` | `8` | 训练 batch |
 | `LR` | `0.01` | 初始学习率（每 5 epoch ×0.1） |
 | `WORKERS` | `10` | DataLoader worker 数 |
-| `CRITERION` | `l1` | `l1` / `l2` / `mse` / `berhu` / `gradient` / `normal` / `log` / `scale_inv` |
+| `CRITERION` | `l1` | `l1` / `mse` / `berhu` / `gradient` / `normal` / `log` / `scale_inv` |
 | `SEED` | `0` | 随机种子 |
 | `PRETRAIN` | `1` | `1` 加载 ImageNet 权重；`0` 等价 `--no-pretrain` |
 | `METRIC` | `image` | `image`（原版口径）/ `pixel`（按像素累计） |
@@ -189,7 +189,7 @@ bash train.sh --invalid-mode sparse --learned-upsample --depth-noise-std 0.05
 | `--weight-decay` | `1e-4` | weight decay |
 | `--lr-step` | `5` | 每多少个 epoch 衰减一次 |
 | `--lr-gamma` | `0.1` | 每次衰减乘数 |
-| `-c, --criterion` | `l1` | `l1` / `l2` / `mse` / `berhu` / `gradient` / `normal` / `log` / `scale_inv` |
+| `-c, --criterion` | `l1` | `l1` / `mse` / `berhu` / `gradient` / `normal` / `log` / `scale_inv` |
 | `--metric-reduction` | `image` | `image` / `pixel` |
 | `--workers` | `10` | DataLoader worker 数 |
 | `--seed` | `0` | 随机种子 |

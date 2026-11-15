@@ -6,7 +6,8 @@ import unittest
 
 import torch
 
-from s2d.losses import MaskedL1Loss, MaskedMSELoss, build_criterion
+from s2d.losses import (MaskedL1Loss, MaskedLogLoss, MaskedMSELoss,
+                        MaskedScaleInvariantLoss, build_criterion)
 
 
 class TestMaskedLosses(unittest.TestCase):
@@ -69,10 +70,23 @@ class TestMaskedLosses(unittest.TestCase):
 
     def test_build_criterion(self):
         self.assertIsInstance(build_criterion("l1"), MaskedL1Loss)
-        self.assertIsInstance(build_criterion("l2"), MaskedMSELoss)
         self.assertIsInstance(build_criterion("mse"), MaskedMSELoss)
         with self.assertRaises(ValueError):
+            build_criterion("l2")      # 与 mse 重复，已移除别名
+        with self.assertRaises(ValueError):
             build_criterion("huber")
+
+    def test_log_losses_have_no_gradient_dead_zone(self):
+        """pred <= 0 时也要有有限、非零的梯度（hinge 修复项）。"""
+        target = torch.full((1, 1, 2, 2), 2.0)
+        for cls in (MaskedLogLoss, MaskedScaleInvariantLoss):
+            with self.subTest(loss=cls.__name__):
+                pred = torch.full((1, 1, 2, 2), -1.0, requires_grad=True)
+                loss = cls()(pred, target)
+                self.assertTrue(torch.isfinite(loss))
+                loss.backward()
+                self.assertTrue(torch.isfinite(pred.grad).all())
+                self.assertGreater(float(pred.grad.abs().sum()), 0.0)
 
 
 if __name__ == "__main__":
