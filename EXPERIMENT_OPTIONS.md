@@ -308,6 +308,11 @@ python -m scripts.train --unet-skips
 python -m scripts.train --refiner cspn-lite --init-checkpoint runs/<backbone>/best.pth.tar
 
 # 实验矩阵
-python -m scripts.task2
-python -m scripts.ablate --out-dir runs/ablations
+SEED=0 bash scripts/ablation/00_baseline/baseline.sh
+SEED=0 bash scripts/ablation/01_loss/berhu.sh
+DRY_RUN=1 SEED=0 bash scripts/ablation/03_upsampling/deconv3.sh
+for f in scripts/ablation/0*/*.sh; do SEED=0 bash "$f"; done
+
+python -m scripts.task2                        # TASK2 的 24 组上采样/无效点矩阵
+python -m scripts.ablate --out-dir runs/ablations   # network-ablation 的 12 组结构矩阵
 ```

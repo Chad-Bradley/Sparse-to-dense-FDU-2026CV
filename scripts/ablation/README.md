@@ -1,0 +1,312 @@
+# 消融实验脚本
+
+每个实验一个 bash 文件，按消融部分分子目录。所有实验共用 `_common.sh` 里的
+基线和 `run_experiment` 函数。
+
+## 基线
+
+```
+ResNet50 + upproj + RGBD + 500 点
+ImageNet 归一化开 + Lighting 关 + MSE
+训练增广：几何增广开 + ColorJitter 0.4；translate 0、depth noise 0、uniform
+```
+
+对应命令是 `00_baseline/baseline.sh`；其余实验只覆盖一个维度。
+
+## 目录结构
+
+```
+scripts/ablation/
+├── _common.sh                       公共基线参数 / run_experiment
+├── 00_baseline/
+│   └── baseline.sh
+├── 01_loss/
+│   ├── l1.sh
+│   ├── berhu.sh
+│   ├── gradient.sh
+│   ├── normal.sh
+│   ├── log.sh
+│   └── scale_inv.sh
+├── 02_augmentation/
+│   ├── no_geometry.sh
+│   ├── no_color.sh
+│   ├── none.sh
+│   ├── translate20.sh
+│   ├── lighting.sh
+│   ├── depth_noise.sh
+│   ├── sparsifier_dynamic.sh
+│   ├── sparsifier_grid.sh
+│   └── no_normalize.sh
+├── 03_upsampling/
+│   ├── deconv2.sh
+│   ├── deconv3.sh
+│   ├── upconv.sh
+│   └── learned.sh
+├── 04_invalid_points/
+│   ├── sentinel.sh
+│   ├── mask.sh
+│   └── sparse.sh
+└── 05_network/
+    ├── multiscale.sh
+    ├── unet_skips.sh
+    ├── multiscale_unet_skips.sh
+    ├── refiner.sh
+    └── continued_control.sh
+```
+
+每个 seed 共 28 个 run：基线 1 + 损失 6 + 增强 9 + 上采样 4 + 无效点 3 + 结构 5。
+
+## 每个脚本做什么
+
+下表的「run 名」是目录名的前缀，实际目录还会追加 `_sd{SEED}`，例如
+`SEED=0` 时 `ab_loss_l1` 对应 `runs/ablations/ab_loss_l1_sd0/`。
+所有脚本都只覆盖列出的参数，其余全部继承 `_common.sh` 里的基线。
+
+### `_common.sh`
+
+公共文件，不单独运行。它负责：
+
+- 检查 torch 是否可用（`DRY_RUN=1` 时跳过）；
+- 定义基线参数（ResNet50、upproj、RGBD、500 点、归一化、no-Lighting、MSE、
+  几何增广 + ColorJitter 0.4、translate 0、depth noise 0、uniform）；
+- 提供 `run_experiment <run_name> [覆盖参数...]`：拼 `_sd{SEED}`、检查已有目录、
+  执行训练、把终端输出 tee 到 `$OUT_DIR/logs/`。
+
+### 00_baseline
+
+| 脚本 | run 名 | 覆盖参数 | 作用 |
+|---|---|---|---|
+| `baseline.sh` | `ab_base` | 无 | 所有消融组的共同对照：upproj + 归一化 + no-Lighting + MSE |
+
+### 01_loss
+
+基线损失是 MSE；每个脚本只替换 `--criterion`。
+
+| 脚本 | run 名 | 覆盖参数 | 作用 |
+|---|---|---|---|
+| `l1.sh` | `ab_loss_l1` | `--criterion l1` | 对比 L1 与 MSE 的稳健性 |
+| `berhu.sh` | `ab_loss_berhu` | `--criterion berhu` | Reverse Huber，抗离群值 |
+| `gradient.sh` | `ab_loss_gradient` | `--criterion gradient` | 只用梯度幅值匹配（不是辅助正则） |
+| `normal.sh` | `ab_loss_normal` | `--criterion normal` | 只用表面法向余弦相似度 |
+| `log.sh` | `ab_loss_log` | `--criterion log` | 对数深度误差；已修复负预测梯度死区 |
+| `scale_inv.sh` | `ab_loss_scale_inv` | `--criterion scale_inv` | 尺度不变损失；同样有 hinge 修复项 |
+
+### 02_augmentation
+
+基线增广 = 几何增广开 + ColorJitter 0.4；translate、Lighting、深度噪声都关。
+每个脚本只改一个维度。
+
+| 脚本 | run 名 | 覆盖参数 | 作用 |
+|---|---|---|---|
+| `no_geometry.sh` | `ab_aug_no_geometry` | `--no-geometric-aug` | 关闭缩放/旋转/翻转，保留颜色抖动 |
+| `no_color.sh` | `ab_aug_no_color` | `--color-jitter 0` | 关闭颜色抖动，保留几何增广 |
+| `none.sh` | `ab_aug_none` | `--no-geometric-aug --color-jitter 0` | 关闭全部训练增广 |
+| `translate20.sh` | `ab_aug_translate20` | `--translate-px 20` | 在基线之上加入 ±20 像素随机平移 |
+| `lighting.sh` | `ab_aug_lighting` | `--lighting-std 0.1` | 在基线之上加入 AlexNet PCA 光照 |
+| `depth_noise.sh` | `ab_aug_depth_noise` | `--depth-noise-std 0.05` | 给稀疏深度点加高斯噪声 |
+| `sparsifier_dynamic.sh` | `ab_aug_spars_dynamic` | `--sparsifier dynamic_uniform` | 每张图随机 100–1000 个点 |
+| `sparsifier_grid.sh` | `ab_aug_spars_grid` | `--sparsifier grid` | 每 10 像素取一个点 |
+| `no_normalize.sh` | `ab_aug_no_norm` | `--no-rgb-normalize` | 预处理消融：关闭 ImageNet 归一化 |
+
+### 03_upsampling
+
+基线解码器是 `upproj`。
+
+| 脚本 | run 名 | 覆盖参数 | 作用 |
+|---|---|---|---|
+| `deconv2.sh` | `ab_up_deconv2` | `--decoder deconv2` | 转置卷积 k=2 |
+| `deconv3.sh` | `ab_up_deconv3` | `--decoder deconv3` | 转置卷积 k=3（PyTorch baseline） |
+| `upconv.sh` | `ab_up_upconv` | `--decoder upconv` | Unpool + 5×5 卷积 |
+| `learned.sh` | `ab_up_learned` | `--learned-upsample` | upproj + 两层可学习输出头（最后仍 bilinear） |
+
+### 04_invalid_points
+
+基线是 `zero`（无效深度保持 0）。
+
+| 脚本 | run 名 | 覆盖参数 | 作用 |
+|---|---|---|---|
+| `sentinel.sh` | `ab_inv_sentinel` | `--invalid-mode sentinel --invalid-value -1.0` | 无效位置填负值标记 |
+| `mask.sh` | `ab_inv_mask` | `--invalid-mode mask` | 追加 0/1 有效掩码通道（4→5 通道） |
+| `sparse.sh` | `ab_inv_sparse` | `--invalid-mode sparse` | 掩码卷积前端 + 传播掩码（4→5 通道） |
+
+### 05_network
+
+基线结构不加任何改进；前三个脚本直接从头训练，后两个从基线 checkpoint 初始化。
+
+| 脚本 | run 名 | 覆盖参数 | 作用 |
+|---|---|---|---|
+| `multiscale.sh` | `ab_struct_ms` | `--multiscale aspp` | 瓶颈后接多尺度上下文 |
+| `unet_skips.sh` | `ab_struct_skip` | `--unet-skips` | 解码器融合 layer3/layer2/layer1/stem |
+| `multiscale_unet_skips.sh` | `ab_struct_ms_skip` | `--multiscale aspp --unet-skips` | 两者组合 |
+| `refiner.sh` | `ab_struct_refiner` | `--refiner cspn-lite --init-checkpoint ab_base_sd{SEED}/best.pth.tar --refiner-only-epochs 3 --epochs 8 --refiner-lr 0.001 --joint-lr 0.0001` | 3 轮冻结主网络 + 5 轮联合微调 |
+| `continued_control.sh` | `ab_struct_cont` | `--init-checkpoint ab_base_sd{SEED}/best.pth.tar --epochs 5 --joint-lr 0.0001` | 同一初始化、不用精炼头，多训 5 轮的对照 |
+
+## 课程作业建议：不用全跑
+
+完整矩阵是 28 个配置 × N 个 seed（3 seed 共 84 个 run），课程大作业一般不需要。
+**评分看的是每个结论是否有对照，而不是开关数量**；没有对应结论的配置就不用跑。
+
+### 判断标准
+
+每写一个结论，至少需要：同 seed 的基线、只改一个维度的处理组，以及能解释差异的对照
+（精炼头还要加「多训 5 轮」的对照）。
+
+### 最小集合（约 12 个 run）
+
+如果报告主线是 **TASK2（上采样 + 无效点）+ 网络结构**：
+
+| 组 | 跑哪些脚本 | 数量 |
+|---|---|---|
+| 基线 | `00_baseline/baseline.sh` | 1 |
+| 上采样 | `03_upsampling/deconv3.sh`、`upconv.sh`、`learned.sh`（`deconv2` 可省） | 3 |
+| 无效点 | `04_invalid_points/sentinel.sh`、`mask.sh`、`sparse.sh` | 3 |
+| 网络结构 | `05_network/multiscale.sh`、`unet_skips.sh`、`multiscale_unet_skips.sh`、`refiner.sh` + `continued_control.sh` | 5 |
+
+这 12 个可以支撑「四种上采样」「四种无效点处理」「结构和精炼是否有效」三张表。
+
+### 加上损失和数据增强（约 17 个 run）
+
+| 组 | 跑哪些脚本 | 数量 |
+|---|---|---|
+| 损失 | `01_loss/l1.sh`、`berhu.sh`（想更完整再加 `log.sh`） | 2–3 |
+| 数据增强 | `02_augmentation/none.sh`、`no_geometry.sh`、`no_color.sh`（想写「加增强」再加 `lighting.sh` 或 `translate20.sh`） | 3–5 |
+
+这样约 17–20 个 run，覆盖四路融合工作的主要结论。
+
+### 建议不跑的脚本
+
+| 脚本 | 原因 |
+|---|---|
+| `03_upsampling/deconv2.sh` | 不在 TASK2 的 24 组矩阵里，和 deconv3 差异通常不大 |
+| `02_augmentation/sparsifier_dynamic.sh` / `sparsifier_grid.sh` | 属于输入模拟，不是课程报告的核心增强维度 |
+| `02_augmentation/no_normalize.sh` | 预处理消融，和「数据增强」主线关系弱 |
+| `01_loss/gradient.sh` / `normal.sh` | 独立几何损失，通常不是报告主线；时间紧可以只保留 `l1` / `berhu` |
+| `01_loss/log.sh` / `scale_inv.sh` | 数值更敏感、训练可能不稳，作为附加实验即可 |
+| `02_augmentation/translate20.sh` / `lighting.sh` / `depth_noise.sh` | 只有在报告里专门讨论 dev3 的增强时才需要 |
+
+### 多 seed 怎么做
+
+课程作业通常 **1 个 seed 就能交**。更稳妥的做法：
+
+1. 先用 seed 0 跑完推荐集合（约 17 个 run）；
+2. 挑出**基线、最好的上采样、最好的损失、结构最佳配置**，补 seed 1/2；
+3. 报告里对这几个关键结论给 mean ± std，其余单 seed 并注明「单次运行」。
+
+不建议一上来 84 个全跑——时间和显存都会浪费在结论不重要的配置上。
+
+### 运行优先级（P0–P5）
+
+| 优先级 | 内容 | 说明 |
+|---|---|---|
+| P0 | `DRY_RUN=1` + `SMOKE=1` 跑基线、refiner | 先确认数据、显存、checkpoint 和分阶段训练都正常 |
+| P1 | 基线 + 上采样（deconv3/upconv/learned）+ 无效点（sentinel/mask/sparse） | TASK2 主线，改动小、风险低，最先出结果 |
+| P2 | 网络结构（multiscale / unet_skips / 组合 / refiner + continued_control） | 结构改进；refiner 和对照必须成对跑 |
+| P3 | 损失函数（先 `l1` / `berhu`，再考虑 `log` / `scale_inv`） | 常规替代先跑，数值敏感的后跑 |
+| P4 | 数据增强（先关增广三件套，再加 lighting/translate/depth noise） | run 数最多、单项影响通常最小 |
+| P5 | 关键配置补 seed 1/2 | 不要一开始就跑完整 3 seed 矩阵 |
+
+如果报告主线是网络结构，可以把 P2 提到 P1 之前；如果主线是 TASK2，保持上表顺序。
+
+### 建议执行顺序
+
+1. `SMOKE=1` 跑基线 + refiner，确认流程；
+2. seed 0 跑完 12 个核心 run；
+3. 再加损失/增强的 5–8 个；
+4. 最后补关键配置的 seed 1/2。
+
+如果课程有明确的「每组至少 N 个实验」要求，以课程要求为准。
+
+## 用法
+
+先激活环境：
+
+```bash
+conda activate s2d
+cd <repo>
+```
+
+### 单个实验
+
+```bash
+# 先跑基线，后面 refiner 依赖它的 checkpoint
+SEED=0 bash scripts/ablation/00_baseline/baseline.sh
+
+# 任意一个消融
+SEED=0 bash scripts/ablation/01_loss/berhu.sh
+SEED=0 bash scripts/ablation/02_augmentation/no_color.sh
+SEED=0 bash scripts/ablation/03_upsampling/deconv3.sh
+SEED=0 bash scripts/ablation/04_invalid_points/mask.sh
+SEED=0 bash scripts/ablation/05_network/multiscale.sh
+```
+
+### 只打印命令 / 小样本试跑
+
+```bash
+DRY_RUN=1 SEED=0 bash scripts/ablation/01_loss/berhu.sh
+SMOKE=1   SEED=0 bash scripts/ablation/00_baseline/baseline.sh
+```
+
+`DRY_RUN=1` 不需要 torch；`SMOKE=1` 会使用 `--limit-train 64 --limit-val 64 --epochs 2 --workers 0`。
+
+### 跑某个部分的全部实验
+
+```bash
+for f in scripts/ablation/01_loss/*.sh; do
+    SEED=0 bash "$f"
+done
+```
+
+### 全部实验 + 多个 seed
+
+脚本按目录排序执行，`00_baseline` 在最前，`05_network/refiner.sh` 在最后，
+因此 baseline 会先于 refiner 完成：
+
+```bash
+for s in 0 1 2; do
+    for f in scripts/ablation/0*/*.sh; do
+        SEED=$s bash "$f"
+    done
+done
+```
+
+只想跑部分组时，直接把循环里的 `0*` 换成对应目录，例如
+`scripts/ablation/01_loss/*.sh`。
+
+## 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PYTHON` | `python` | Python 解释器 |
+| `GPU` | `0` | 设置 `CUDA_VISIBLE_DEVICES` |
+| `ARCH` | `resnet50` | 主干 |
+| `DATA_ROOT` | `$S2D_DATA_ROOT` | 为空时使用 `Config` 默认值 |
+| `OUT_DIR` | `${S2D_RUNS:-runs}/ablations` | 所有实验的输出根目录 |
+| `EPOCHS` | `15` | 每个实验的 epoch 数 |
+| `BATCH_SIZE` | `8` | 训练 batch |
+| `WORKERS` | `10` | DataLoader worker 数 |
+| `SEED` | `0` | 随机种子；写进目录名 `_sd{SEED}` |
+| `VAL_SAMPLING_SEED` | `0` | 验证集稀疏采样种子；固定以便跨 seed 比较 |
+| `SKIP_EXISTING` | `1` | 目录已存在时跳过 |
+| `DRY_RUN` | `0` | 只打印命令 |
+| `SMOKE` | `0` | 小样本 2 epoch 试跑 |
+| `PRETRAIN` | `1` | `0` 等价 `--no-pretrain` |
+| `EXTRA_ARGS` | 空 | 追加到训练命令末尾（空格分隔） |
+
+## 输出
+
+每个 run 写到 `<OUT_DIR>/<run_name>_sd<SEED>/`，包含：
+
+- `config.json`、`run_info.json`、`summary.json`、`metrics.csv`；
+- `best.pth.tar`、`last.pth.tar`、各阶段 `<stage>_best.pth.tar`；
+- 训练终端输出同时 tee 到 `<OUT_DIR>/logs/<run_name>_sd<SEED>.log`。
+
+## 注意事项
+
+1. **先跑基线**：`05_network/refiner.sh` 和 `continued_control.sh` 使用
+   `ab_base_sd{SEED}/best.pth.tar` 初始化；没有基线时会直接报错退出。
+2. **验证集固定采样**：`VAL_SAMPLING_SEED` 默认固定 0，不同训练 seed 的模型
+   在同一批验证观测点上比较。
+3. **精炼对照**：`continued_control.sh` 用相同初始化多训 5 轮、不用精炼头，
+   用于区分精炼头收益和额外训练收益。
+4. 所有实验都显式传 `--run-name`，目录名带 `_sd{SEED}`；不会触发时间戳后缀。
+5. 实验中途失败后，用同一命令重跑会跳过已完成目录（`SKIP_EXISTING=1`）。

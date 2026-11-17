@@ -52,6 +52,7 @@ s2d_baseline/
 │   ├── analyze.py            边界 / 纹理分桶
 │   ├── ablate.py             network-ablation 实验矩阵
 │   ├── task2.py              TASK2 实验矩阵（24 组）
+│   ├── ablation/             消融脚本（每部分一个子目录，每个实验一个 bash）
 │   └── debug_sample.py       单样本数据自检
 └── tests/                    单元测试
 ```
@@ -329,6 +330,40 @@ python -m scripts.debug_sample --split val --index 0 --modality rgbd --num-sampl
 `checkpoint_epoch`、`split`、`prediction`、`num_images`、`created_at` 和完整配置。
 
 ## 实验矩阵
+
+### 统一消融矩阵（`scripts/ablation/`）
+
+按消融部分分目录，**每个实验一个 bash 文件**，共用 `_common.sh` 里的基线。
+覆盖损失、数据增强、上采样、无效点、网络结构五组，基线统一为
+ResNet50 + upproj + RGBD + 500 点 + ImageNet 归一化 + no-Lighting + MSE。
+每个 seed 共 28 个 run。
+
+```bash
+conda activate s2d
+
+# 先跑基线（refiner 依赖它的 checkpoint）
+SEED=0 bash scripts/ablation/00_baseline/baseline.sh
+
+# 单个实验（先 DRY_RUN=1 检查命令）
+DRY_RUN=1 SEED=0 bash scripts/ablation/01_loss/berhu.sh
+SEED=0 bash scripts/ablation/02_augmentation/no_color.sh
+SEED=0 bash scripts/ablation/03_upsampling/deconv3.sh
+SEED=0 bash scripts/ablation/04_invalid_points/mask.sh
+SEED=0 bash scripts/ablation/05_network/multiscale.sh
+
+# 某个部分全部
+for f in scripts/ablation/01_loss/*.sh; do SEED=0 bash "$f"; done
+
+# 全部实验 + 三个 seed（目录排序保证 baseline 在 refiner 之前）
+for s in 0 1 2; do
+    for f in scripts/ablation/0*/*.sh; do SEED=$s bash "$f"; done
+done
+```
+
+环境变量：`PYTHON GPU ARCH DATA_ROOT OUT_DIR EPOCHS BATCH_SIZE WORKERS
+SEED VAL_SAMPLING_SEED SKIP_EXISTING DRY_RUN SMOKE PRETRAIN EXTRA_ARGS`。
+每个 run 的日志写到 `<OUT_DIR>/logs/<run_name>_sd<SEED>.log`。
+完整说明见 [`scripts/ablation/README.md`](scripts/ablation/README.md)。
 
 ### TASK2：上采样 + 无效点（24 组）
 
