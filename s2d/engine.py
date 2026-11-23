@@ -11,6 +11,7 @@ import time
 import torch
 
 from s2d.metrics import MetricAccumulator
+from s2d.utils import format_duration
 
 
 def _sync(device):
@@ -32,6 +33,7 @@ def train_one_epoch(model, loader, criterion, optimizer, device,
     total_loss = 0.0
     total_samples = 0
 
+    epoch_start = time.time()
     t_end = time.time()
     for i, (inp, tgt) in enumerate(loader):
         inp = inp.to(device, non_blocking=True)
@@ -55,12 +57,18 @@ def train_one_epoch(model, loader, criterion, optimizer, device,
 
         if print_freq and (i + 1) % print_freq == 0:
             metrics = acc.compute()
+            elapsed = time.time() - epoch_start
+            done = i + 1
+            # 用本 epoch 已完成的 iter 平均耗时估算剩余时间（含数据加载）。
+            eta = elapsed / done * max(len(loader) - done, 0)
             print("  epoch {} [{}/{}]  loss {:.4f}  rmse {:.3f}  "
-                  "absrel {:.3f}  data {:.3f}s  step {:.3f}s".format(
-                      epoch, i + 1, len(loader),
+                  "absrel {:.3f}  data {:.3f}s  step {:.3f}s  "
+                  "elapsed {}  eta {}".format(
+                      epoch, done, len(loader),
                       total_loss / total_samples,
                       metrics["rmse"], metrics["absrel"],
-                      data_time, step_time))
+                      data_time, step_time,
+                      format_duration(elapsed), format_duration(eta)))
 
         t_end = time.time()
 

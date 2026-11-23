@@ -33,7 +33,7 @@ import csv
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import torch
@@ -46,8 +46,8 @@ from s2d.losses import build_criterion
 from s2d.models.factory import build_model
 from s2d.training import (stage_for_epoch, stage_lr, make_optimizer,
                           initialize_weights, capture_rng, restore_rng)
-from s2d.utils import (collect_run_info, save_json, set_seed,
-                       worker_init_fn)
+from s2d.utils import (collect_run_info, format_duration, save_json,
+                       set_seed, worker_init_fn)
 
 CSV_FIELDS = [
     "epoch", "lr", "stage", "epoch_seconds",
@@ -296,10 +296,11 @@ def main():
                 run_name + "_" + time.strftime("%Y%m%d-%H%M%S"))
         run_dir.mkdir(parents=True, exist_ok=False)
         save_json(cfg.to_dict(), run_dir / "config.json")
-        save_json(collect_run_info({
+        run_info = collect_run_info({
             "run_name": run_dir.name,
             "resume": False,
-        }), run_dir / "run_info.json")
+        })
+        save_json(run_info, run_dir / "run_info.json")
         start_epoch = 0
         best_rmse = float("inf")
 
@@ -436,12 +437,31 @@ def main():
             summary.update(best_rmse=best_rmse, best_epoch=best_epoch,
                            last_metrics={"train": train_m, "val": val_m})
 
+            # 整个训练进程的剩余时间 / 预计结束时刻（按当前平均 epoch 耗时估算）。
+            session_elapsed = time.time() - loop_start
+            epochs_done = epoch - start_epoch + 1
+            remaining_epochs = cfg.epochs - (epoch + 1)
+            avg_epoch = session_elapsed / max(epochs_done, 1)
+            remaining_seconds = avg_epoch * remaining_epochs
+            if remaining_epochs > 0:
+                eta_text = (datetime.now() + timedelta(
+                    seconds=remaining_seconds)).strftime("%Y-%m-%d %H:%M:%S")
+            else:
+                eta_text = "-"
+
             print("   train loss {:.4f}  rmse {:.4f}  absrel {:.4f}".format(
                 train_m["loss"], train_m["rmse"], train_m["absrel"]))
             print("   val   rmse {:.4f}  absrel {:.4f}  mae {:.4f}  "
-                  "delta1 {:.4f}  ({:.0f}s){}".format(
+                  "delta1 {:.4f}  ({}){}".format(
                       val_m["rmse"], val_m["absrel"], val_m["mae"],
-                      val_m["delta1"], elapsed, "  *best" if is_best else ""))
+                      val_m["delta1"], format_duration(elapsed),
+                      "  *best" if is_best else ""))
+            print("   time  epoch {}  total {}  remaining {} ({} epoch)  "
+                  "ETA {}".format(
+                      format_duration(elapsed),
+                      format_duration(session_elapsed),
+                      format_duration(remaining_seconds),
+                      remaining_epochs, eta_text))
     except KeyboardInterrupt:
         summary["status"] = "interrupted"
         raise

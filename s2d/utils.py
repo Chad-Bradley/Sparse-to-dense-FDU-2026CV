@@ -16,6 +16,14 @@ import numpy as np
 import torch
 
 
+def format_duration(seconds: float) -> str:
+    """把秒数格式化成 HH:MM:SS，用于进度行和 ETA。"""
+    seconds = max(0, int(round(float(seconds))))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return "{:02d}:{:02d}:{:02d}".format(hours, minutes, secs)
+
+
 def set_seed(seed: int) -> None:
     """固定所有随机源。
 

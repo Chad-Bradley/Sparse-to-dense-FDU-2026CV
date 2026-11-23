@@ -309,4 +309,6 @@ done
 3. **精炼对照**：`continued_control.sh` 用相同初始化多训 5 轮、不用精炼头，
    用于区分精炼头收益和额外训练收益。
 4. 所有实验都显式传 `--run-name`，目录名带 `_sd{SEED}`；不会触发时间戳后缀。
-5. 实验中途失败后，用同一命令重跑会跳过已完成目录（`SKIP_EXISTING=1`）。
+5. `SKIP_EXISTING=1` 时只跳过 `summary.json` 状态为 `completed` 的目录。如果目录存在
+   但没有完成的 summary（上次失败或中断），脚本会提示并退出；确认无用后
+   `rm -rf "<OUT_DIR>/<run_name>_sd<SEED>"` 再重跑。

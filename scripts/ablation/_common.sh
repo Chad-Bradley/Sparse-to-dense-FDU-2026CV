@@ -79,9 +79,15 @@ run_experiment() {
 
     local run_name="${base_name}_sd${SEED}"
     local run_dir="$OUT_DIR/$run_name"
-    if [[ -d "$run_dir" && "$SKIP_EXISTING" == "1" ]]; then
-        echo "[skip] $run_name 已存在（SKIP_EXISTING=1）"
-        return 0
+    if [[ -d "$run_dir" && "$SKIP_EXISTING" == "1" && "$DRY_RUN" != "1" ]]; then
+        if [[ -f "$run_dir/summary.json" ]] \
+           && grep -q '"status": "completed"' "$run_dir/summary.json"; then
+            echo "[skip] $run_name 已完成（summary.json: completed）"
+            return 0
+        fi
+        echo "✗ $run_dir 存在但没有完成的 summary.json（上次可能失败或中断）" >&2
+        echo "  确认无用后删除再重跑：rm -rf \"$run_dir\"" >&2
+        exit 1
     fi
 
     local cmd=("$PYTHON" -u -m scripts.train "${BASE_ARGS[@]}"
