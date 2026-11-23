@@ -114,6 +114,8 @@ def parse_args(argv=None):
     p.add_argument("--weight-decay", type=float, default=d.weight_decay)
     p.add_argument("--lr-step", type=int, default=d.lr_step)
     p.add_argument("--lr-gamma", type=float, default=d.lr_gamma)
+    p.add_argument("--clip-grad-norm", type=float, default=d.clip_grad_norm,
+                   help="梯度全局范数裁剪上限；0 = 关闭")
     # --- 损失函数：基础 L1 / MSE + dev3 扩展的五种 ---
     p.add_argument("-c", "--criterion", default=d.criterion,
                    choices=["l1", "mse", "berhu", "gradient",
@@ -395,7 +397,8 @@ def main():
             train_m = train_one_epoch(
                 model, train_loader, criterion, optimizer, device,
                 epoch=epoch, print_freq=cfg.print_freq,
-                reduction=cfg.metric_reduction)
+                reduction=cfg.metric_reduction,
+                clip_grad_norm=cfg.clip_grad_norm)
             # 验证 batch 固定为 1 时，image 口径与原始 Lua 完全一致
             val_m = evaluate(model, val_loader, device,
                              reduction=cfg.metric_reduction)

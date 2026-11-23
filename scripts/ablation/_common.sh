@@ -9,8 +9,8 @@
 #
 # 可用环境变量：
 #   PYTHON GPU ARCH DATA_ROOT OUT_DIR EPOCHS BATCH_SIZE WORKERS
-#   SEED VAL_SAMPLING_SEED SKIP_EXISTING DRY_RUN SMOKE PRETRAIN
-#   EXTRA_ARGS（追加到训练命令末尾，空格分隔）
+#   SEED VAL_SAMPLING_SEED CLIP_GRAD_NORM SKIP_EXISTING DRY_RUN SMOKE
+#   PRETRAIN EXTRA_ARGS（追加到训练命令末尾，空格分隔）
 
 set -euo pipefail
 
@@ -28,6 +28,8 @@ BATCH_SIZE="${BATCH_SIZE:-8}"
 WORKERS="${WORKERS:-10}"
 SEED="${SEED:-0}"
 VAL_SAMPLING_SEED="${VAL_SAMPLING_SEED:-0}"
+# 消融统一开启梯度裁剪；sparse 无效点前端不加会很快发散成 NaN。
+CLIP_GRAD_NORM="${CLIP_GRAD_NORM:-1.0}"
 SKIP_EXISTING="${SKIP_EXISTING:-1}"
 DRY_RUN="${DRY_RUN:-0}"
 SMOKE="${SMOKE:-0}"
@@ -56,6 +58,7 @@ BASE_ARGS=(
     --epochs "$EPOCHS"
     --batch-size "$BATCH_SIZE"
     --lr 0.01 --lr-step 5 --lr-gamma 0.1
+    --clip-grad-norm "$CLIP_GRAD_NORM"
     --metric-reduction image
     --workers "$WORKERS"
     --val-sampling-seed "$VAL_SAMPLING_SEED"

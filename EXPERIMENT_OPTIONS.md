@@ -45,6 +45,8 @@ LIGHTING_STD=0 TRANSLATE_PX=0 CRITERION=mse bash train.sh
 - 验证集稀疏点现在由 `--val-sampling-seed` 和样本索引固定；合并前的基线每轮可能重新随机取点，
   旧指标应使用当前流程统一重评后再比较。
 - `--color-jitter` 默认 0.4，与合并前一致；不传 `--no-rgb-normalize` 时归一化默认开启。
+- `--clip-grad-norm` 默认 `0`（关闭）；`scripts/ablation` 默认设为 `1.0`。
+  `--invalid-mode sparse` 的掩码卷积前端在 lr=0.01 下不加裁剪会很快发散成 NaN。
 
 ### 1.3 数据流水线（当前实现）
 

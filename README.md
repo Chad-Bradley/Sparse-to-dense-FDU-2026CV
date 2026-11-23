@@ -201,6 +201,7 @@ bash train.sh --invalid-mode sparse --learned-upsample --depth-noise-std 0.05
 | `--weight-decay` | `1e-4` | weight decay |
 | `--lr-step` | `5` | 每多少个 epoch 衰减一次 |
 | `--lr-gamma` | `0.1` | 每次衰减乘数 |
+| `--clip-grad-norm` | `0.0` | 梯度全局范数裁剪上限；`0` = 关闭。sparse 无效点前端建议开 `1.0` |
 | `-c, --criterion` | `l1` | `l1` / `mse` / `berhu` / `gradient` / `normal` / `log` / `scale_inv` |
 | `--metric-reduction` | `image` | `image` / `pixel` |
 | `--workers` | `10` | DataLoader worker 数 |

@@ -21,7 +21,8 @@ def _sync(device):
 
 
 def train_one_epoch(model, loader, criterion, optimizer, device,
-                    epoch, print_freq=50, reduction="image"):
+                    epoch, print_freq=50, reduction="image",
+                    clip_grad_norm=0.0):
     """训练一个 epoch，返回该 epoch 的指标字典。
 
     注意 loss 的累计方式：按**样本数**加权（loss * batch_size 再除以总样本数）。
@@ -44,8 +45,15 @@ def train_one_epoch(model, loader, criterion, optimizer, device,
         t0 = time.time()
         pred = model(inp)
         loss = criterion(pred, tgt)
+        if not bool(torch.isfinite(loss)):
+            # 尽早失败：NaN 之后继续训练只会刷满日志、浪费 GPU 时间。
+            raise FloatingPointError(
+                "loss is not finite at epoch {} iter {} "
+                "(clip_grad_norm={})".format(epoch, i + 1, clip_grad_norm))
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
+        if clip_grad_norm and clip_grad_norm > 0:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), clip_grad_norm)
         optimizer.step()
         _sync(device)
         step_time = time.time() - t0

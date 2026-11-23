@@ -88,6 +88,8 @@ class Config:
     weight_decay: float = 1e-4
     lr_step: int = 5
     lr_gamma: float = 0.1
+    # 梯度裁剪的全局范数上限；0 = 关闭。用于稳定 sparse 前端等新模块。
+    clip_grad_norm: float = 0.0
     criterion: str = "l1"
     # 指标聚合口径：
     #   image = 每张图先算 RMSE 再平均（原版 Lua / PyTorch 仓库，验证 batch=1）
@@ -121,6 +123,8 @@ class Config:
             raise ValueError("Invalid epoch/scheduler settings")
         if min(self.lr, self.refiner_lr, self.joint_lr) <= 0:
             raise ValueError("Learning rates must be positive")
+        if self.clip_grad_norm < 0:
+            raise ValueError("clip_grad_norm must be nonnegative")
         if self.val_sampling_seed < 0:
             raise ValueError("val_sampling_seed must be nonnegative")
         if self.translate_px < 0:

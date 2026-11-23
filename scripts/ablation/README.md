@@ -286,6 +286,7 @@ done
 | `WORKERS` | `10` | DataLoader worker 数 |
 | `SEED` | `0` | 随机种子；写进目录名 `_sd{SEED}` |
 | `VAL_SAMPLING_SEED` | `0` | 验证集稀疏采样种子；固定以便跨 seed 比较 |
+| `CLIP_GRAD_NORM` | `1.0` | 梯度全局范数裁剪；`0` = 关闭。sparse 前端不开会发散 |
 | `SKIP_EXISTING` | `1` | 目录已存在时跳过 |
 | `DRY_RUN` | `0` | 只打印命令 |
 | `SMOKE` | `0` | 小样本 2 epoch 试跑 |
@@ -312,3 +313,7 @@ done
 5. `SKIP_EXISTING=1` 时只跳过 `summary.json` 状态为 `completed` 的目录。如果目录存在
    但没有完成的 summary（上次失败或中断），脚本会提示并退出；确认无用后
    `rm -rf "<OUT_DIR>/<run_name>_sd<SEED>"` 再重跑。
+6. **梯度裁剪默认开启（`CLIP_GRAD_NORM=1.0`）**：`--invalid-mode sparse` 的
+   掩码卷积前端在 lr=0.01 下不加裁剪会很快发散成 NaN。所有消融组应使用同一个
+   `CLIP_GRAD_NORM`；如果改了它，需要把对应组全部重跑。训练中一旦 loss 非有限，
+   会立即抛错停止，而不是继续刷日志。
