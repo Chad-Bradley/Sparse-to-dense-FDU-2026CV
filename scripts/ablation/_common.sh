@@ -103,15 +103,21 @@ run_experiment() {
         return 0
     fi
 
-    echo ""
-    echo "=================================================================="
-    echo "==> $run_name"
-    echo "=================================================================="
-    if "${cmd[@]}" 2>&1 | tee "$OUT_DIR/logs/$run_name.log"; then
+    local log_file="$OUT_DIR/logs/$run_name.log"
+    # 把脚本标题和训练输出一起 tee：控制台和 log 文件内容一致。
+    if {
+        echo ""
+        echo "=================================================================="
+        echo "==> $run_name"
+        echo "=================================================================="
+        "${cmd[@]}" 2>&1
+    } | tee "$log_file"; then
         :
     else
         local status=$?
-        echo "! $run_name 失败（退出码 $status）" >&2
+        local msg="! $run_name 失败（退出码 $status）"
+        echo "$msg" >&2
+        echo "$msg" >> "$log_file"
         exit "$status"
     fi
 }
