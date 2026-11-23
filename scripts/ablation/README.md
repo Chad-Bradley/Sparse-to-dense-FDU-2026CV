@@ -303,16 +303,20 @@ done
 
 ## 注意事项
 
-1. **先跑基线**：`05_network/refiner.sh` 和 `continued_control.sh` 使用
-   `ab_base_sd{SEED}/best.pth.tar` 初始化；没有基线时会直接报错退出。
+1. **先跑基线**：`05_network/refiner.sh` 和 `continued_control.sh` 会自动查找
+   同 SEED 最新的 completed 基线（包括 `ab_base_sd0_1` 这类编号目录），
+   用它的 `best.pth.tar` 初始化；没有基线时会直接报错退出。
 2. **验证集固定采样**：`VAL_SAMPLING_SEED` 默认固定 0，不同训练 seed 的模型
    在同一批验证观测点上比较。
 3. **精炼对照**：`continued_control.sh` 用相同初始化多训 5 轮、不用精炼头，
    用于区分精炼头收益和额外训练收益。
 4. 所有实验都显式传 `--run-name`，目录名带 `_sd{SEED}`；不会触发时间戳后缀。
-5. `SKIP_EXISTING=1` 时只跳过 `summary.json` 状态为 `completed` 的目录。如果目录存在
-   但没有完成的 summary（上次失败或中断），脚本会提示并退出；确认无用后
-   `rm -rf "<OUT_DIR>/<run_name>_sd<SEED>"` 再重跑。
+5. **目录已存在时自动编号，不需要手动删除**：
+   - 已有 completed 结果且 `SKIP_EXISTING=1` → 直接跳过；
+   - 目录被占用（上次失败/中断，或 `SKIP_EXISTING=0` 强制重跑）→ 自动改用
+     `<run_name>_1`、`<run_name>_2`……第一个空闲的名字；
+   - 失败的目录会原样保留，方便事后检查日志和半成品 checkpoint。想强制重跑时
+     设置 `SKIP_EXISTING=0` 即可，不需要 `rm -rf`。
 6. **梯度裁剪默认开启（`CLIP_GRAD_NORM=1.0`）**：`--invalid-mode sparse` 的
    掩码卷积前端在 lr=0.01 下不加裁剪会很快发散成 NaN。所有消融组应使用同一个
    `CLIP_GRAD_NORM`；如果改了它，需要把对应组全部重跑。训练中一旦 loss 非有限，

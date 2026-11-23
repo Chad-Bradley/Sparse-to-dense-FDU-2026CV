@@ -74,24 +74,58 @@ if [[ "$SMOKE" == "1" ]]; then
     BASE_ARGS+=(--limit-train 64 --limit-val 64 --epochs 2 --workers 0)
 fi
 
+# 查找某个实验最新的 completed 目录（base 或 base_1/base_2...）。
+latest_completed_dir() {
+    local base="$1"
+    local d
+    while IFS= read -r d; do
+        [[ -d "$d" ]] || continue
+        if [[ -f "$d/summary.json" ]] \
+           && grep -q '"status": "completed"' "$d/summary.json"; then
+            printf '%s\n' "$d"
+            return 0
+        fi
+    done < <(ls -1dt "$OUT_DIR/$base" "$OUT_DIR/${base}"_* 2>/dev/null)
+    return 1
+}
+
 # 用法：run_experiment <run_name_prefix> [覆盖基线的参数...]
-# 最终目录为 <OUT_DIR>/<run_name_prefix>_sd<SEED>/。
+# 目录为 <OUT_DIR>/<run_name_prefix>_sd<SEED>/；已存在时自动追加 _1/_2/...
 run_experiment() {
     local base_name="$1"
     shift
 
-    local run_name="${base_name}_sd${SEED}"
-    local run_dir="$OUT_DIR/$run_name"
-    if [[ -d "$run_dir" && "$SKIP_EXISTING" == "1" && "$DRY_RUN" != "1" ]]; then
-        if [[ -f "$run_dir/summary.json" ]] \
-           && grep -q '"status": "completed"' "$run_dir/summary.json"; then
-            echo "[skip] $run_name 已完成（summary.json: completed）"
+    local base_run="${base_name}_sd${SEED}"
+    local run_name="$base_run"
+
+    if [[ "$DRY_RUN" != "1" ]]; then
+        # 已有 completed 结果且允许跳过时，直接跳过；
+        # 其余被占用的目录（失败/中断/强制重跑）自动换下一个编号。
+        local completed=""
+        shopt -s nullglob
+        local candidates=("$OUT_DIR/$base_run" "$OUT_DIR/${base_run}"_*)
+        shopt -u nullglob
+        for d in "${candidates[@]}"; do
+            if [[ -d "$d" && -f "$d/summary.json" ]] \
+               && grep -q '"status": "completed"' "$d/summary.json"; then
+                completed="$d"
+                break
+            fi
+        done
+        if [[ -n "$completed" && "$SKIP_EXISTING" == "1" ]]; then
+            echo "[skip] $(basename "$completed") 已完成（summary.json: completed）"
             return 0
         fi
-        echo "✗ $run_dir 存在但没有完成的 summary.json（上次可能失败或中断）" >&2
-        echo "  确认无用后删除再重跑：rm -rf \"$run_dir\"" >&2
-        exit 1
+        if [[ -d "$OUT_DIR/$run_name" ]]; then
+            local i=1
+            while [[ -d "$OUT_DIR/${base_run}_${i}" ]]; do
+                i=$((i + 1))
+            done
+            run_name="${base_run}_${i}"
+            echo "[new] $base_run 已存在，改用 $run_name"
+        fi
     fi
+    local run_dir="$OUT_DIR/$run_name"
 
     local cmd=("$PYTHON" -u -m scripts.train "${BASE_ARGS[@]}"
                --seed "$SEED" --run-name "$run_name" "$@")
