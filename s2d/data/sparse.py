@@ -33,6 +33,41 @@ class UniformSampling:
         return mask
 
 
+class ProbabilisticSampling:
+    """论文式 Bernoulli 采样：每个有效像素以 p = num_samples / n_valid 被选中。
+
+    与 UniformSampling 的「严格恰好 N 点」不同，实际点数在期望
+    num_samples 附近波动（标准差约 sqrt(m(1-p))），对应 Sparse-to-Dense
+    论文/上游代码的在线随机采样方式。
+    """
+    name = "probabilistic"
+
+    def __init__(self, num_samples=500, max_depth=np.inf):
+        self.num_samples = int(num_samples)
+        self.max_depth = float(max_depth)
+
+    def __repr__(self):
+        return "ProbabilisticSampling(n={}, max_depth={})".format(
+            self.num_samples, self.max_depth)
+
+    def __call__(self, depth):
+        depth = np.asarray(depth)
+        valid = depth > 0
+        if np.isfinite(self.max_depth):
+            valid &= depth <= self.max_depth
+
+        mask = np.zeros(depth.shape, dtype=bool)
+        idx = np.flatnonzero(valid)
+        if idx.size == 0 or self.num_samples <= 0:
+            return mask
+
+        # 目标点数超过有效像素数时退化为全选。
+        p = min(1.0, self.num_samples / float(idx.size))
+        chosen = idx[np.random.random(idx.size) < p]
+        mask.flat[chosen] = True
+        return mask
+
+
 class DynamicUniformSampling:
     """动态随机数量采样：每次随机取 [min_samples, max_samples] 之间的点数。"""
     name = "dynamic_uniform"

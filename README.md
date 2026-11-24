@@ -29,6 +29,7 @@ s2d_baseline/
 ├── s2d/
 │   ├── config.py             配置 dataclass（含 model_kwargs 统一映射）
 │   ├── utils.py              种子 / JSON / 运行环境快照
+│   ├── reporting.py          读取已完成 run（汇总/曲线共用）
 │   ├── viz.py                四联图与误差图
 │   ├── analysis.py           边界 / 无纹理分桶
 │   ├── losses.py             7 种带掩码损失
@@ -38,7 +39,7 @@ s2d_baseline/
 │   ├── data/
 │   │   ├── dataset.py        NYU h5 Dataset（增广 + 验证集固定采样）
 │   │   ├── transforms.py     几何增广 / 颜色抖动 / 随机平移
-│   │   └── sparse.py         uniform / dynamic_uniform / grid 采样
+│   │   └── sparse.py         uniform / probabilistic / dynamic_uniform / grid 采样
 │   └── models/
 │       ├── encoder.py        ResNet18/50（4 通道 conv1、skip 特征）
 │       ├── decoder.py        deconv2 / deconv3 / upconv / upproj
@@ -53,6 +54,8 @@ s2d_baseline/
 │   ├── ablate.py             network-ablation 实验矩阵
 │   ├── task2.py              TASK2 实验矩阵（24 组）
 │   ├── ablation/             消融脚本（每部分一个子目录，每个实验一个 bash）
+│   ├── summarize_runs.py     汇总已完成 run（CSV / Markdown）
+│   ├── plot_curves.py        训练/验证曲线
 │   └── debug_sample.py       单样本数据自检
 └── tests/                    单元测试
 ```
@@ -157,7 +160,7 @@ bash train.sh --invalid-mode sparse --learned-upsample --depth-noise-std 0.05
 | `-m, --modality` | `rgbd` | `rgb` / `d` / `rgbd` |
 | `-s, --num-samples` | `500` | **严格无放回**采样 N 个点 |
 | `--max-depth` | `-1.0` | 负数 = 不限制最大深度 |
-| `--sparsifier` | `uniform` | `uniform` / `dynamic_uniform` / `grid` |
+| `--sparsifier` | `uniform` | `uniform`（严格 N 点）/ `probabilistic`（Bernoulli p=N/n_valid）/ `dynamic_uniform` / `grid` |
 | `--depth-noise-std` | `0.0` | 稀疏深度高斯噪声标准差；`0` = 关闭 |
 | `--no-rgb-normalize` | 关闭 | 加了这个参数才关闭 ImageNet 归一化 |
 | `--lighting-std` | `0.1` | Lighting 强度；`0` = 关闭 |
@@ -335,9 +338,9 @@ python -m scripts.debug_sample --split val --index 0 --modality rgbd --num-sampl
 ### 统一消融矩阵（`scripts/ablation/`）
 
 按消融部分分目录，**每个实验一个 bash 文件**，共用 `_common.sh` 里的基线。
-覆盖损失、数据增强、上采样、无效点、网络结构五组，基线统一为
+覆盖损失、数据增强、上采样、无效点、网络结构、论文采样协议六组，基线统一为
 ResNet50 + upproj + RGBD + 500 点 + ImageNet 归一化 + no-Lighting + MSE。
-每个 seed 共 28 个 run。
+每个 seed 共 31 个 run（含 3 个论文协议实验：20/50/200 点）。
 
 ```bash
 conda activate s2d
@@ -396,6 +399,29 @@ python -m scripts.ablate --data-root /data/nyudepthv2 --out-dir runs/ablations -
 - 建议每个配置跑 seed 0/1/2，报告均值与标准差；目录名已包含 `_sd{seed}`。
 - CUDA 卷积本身仍可能非确定性，报告里注明即可。
 
+## 汇总已完成实验与曲线
+
+只统计 `summary.json` 里 `status: completed` 的 run（未完成/中断的自动跳过）。
+
+```bash
+# 生成 summary.csv 和 summary.md
+python -m scripts.summarize_runs
+#   -> runs/ablations/_summary/summary.{csv,md}
+
+# 每个 run 一张曲线图 + 每个指标的小多图
+python -m scripts.plot_curves
+#   -> runs/ablations/_curves/<run>.png
+#      runs/ablations/_curves/overview_<metric>.png
+
+# 只汇总某些组 / 只画某些指标
+python -m scripts.summarize_runs --groups baseline loss network
+python -m scripts.plot_curves --groups loss network \
+    --metrics train_loss val_rmse
+```
+
+深度回归没有分类 accuracy；`plot_curves.py` 默认把 `val_delta1`（δ1）当作
+accuracy 类指标，同时画 `train_loss`、`val_rmse`、`val_absrel`。
+
 ## 单元测试
 
 ```bash
@@ -416,6 +442,9 @@ EPOCHS=1 WORKERS=0 LIMIT_TRAIN=64 LIMIT_VAL=64 bash train.sh
 DECODER=deconv3 bash train.sh
 BATCH_SIZE=4 bash train.sh
 SAMPLES=200 bash train.sh
+
+# 论文式 Bernoulli 采样（期望 20 点）
+bash train.sh --sparsifier probabilistic --num-samples 20
 
 # 不加载 ImageNet 权重
 PRETRAIN=0 bash train.sh

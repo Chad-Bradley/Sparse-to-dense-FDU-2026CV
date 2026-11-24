@@ -114,7 +114,7 @@ loss += mean(relu(1e-6 - pred))       # 仅在有效像素上
 | 颜色抖动 | `--color-jitter N` | `COLOR_JITTER` | `0.4` | 亮度/对比度/饱和度共用强度；`0` = 关闭 |
 | Lighting | `--lighting-std N` | `LIGHTING_STD` | `0.1` | AlexNet PCA 光照，空间恒定；`0` = 关闭 |
 | 归一化 | `--no-rgb-normalize` | `RGB_NORMALIZE=0` | 开启 | ImageNet mean/std 标准化（训练+验证） |
-| 稀疏采样方式 | `--sparsifier` | —（追加 CLI 参数） | `uniform` | `uniform` / `dynamic_uniform` / `grid` |
+| 稀疏采样方式 | `--sparsifier` | —（追加 CLI 参数） | `uniform` | `uniform` / `probabilistic` / `dynamic_uniform` / `grid` |
 | 稀疏点数 | `--num-samples` | `SAMPLES` | `500` | 仅 `uniform` 使用 |
 | 深度噪声 | `--depth-noise-std N` | CLI 追加 | `0.0` | 只给被选中的稀疏点加高斯噪声，训练时生效 |
 | 验证采样种子 | `--val-sampling-seed` | `VAL_SAMPLING_SEED` | `0` | 固定验证集观测点 |
@@ -132,8 +132,13 @@ loss += mean(relu(1e-6 - pred))       # 仅在有效像素上
 | `--sparsifier` | 行为 |
 |---|---|
 | `uniform` | 有效像素中无放回抽恰好 `N` 点（不足取全部） |
+| `probabilistic` | 每个有效像素以 `p = N / n_valid` 独立采样（论文的 Bernoulli 采样，实际点数在 `N` 附近波动） |
 | `dynamic_uniform` | 每张图随机 `k ∈ [100, 1000)`，再按有效像素数截断 |
 | `grid` | 每隔 10 像素取一个点 |
+
+> 原论文使用 20 / 50 / 200 三组稀疏点数，采样方式为 Bernoulli `p=m/n_valid`；
+> 500 点常见于后续工作（如 CSPN）把 Sparse-to-Dense 作为 baseline 时的设置。
+> 本仓库主实验按课程要求使用严格 500 点。
 
 ---
 
@@ -285,6 +290,9 @@ LIGHTING_STD=0.1 bash train.sh
 TRANSLATE_PX=0 bash train.sh
 python -m scripts.train --depth-noise-std 0.05
 python -m scripts.train --sparsifier dynamic_uniform
+python -m scripts.train --sparsifier probabilistic --num-samples 20
+python -m scripts.train --sparsifier probabilistic --num-samples 50
+python -m scripts.train --sparsifier probabilistic --num-samples 200
 
 # 损失函数
 python -m scripts.train --criterion berhu

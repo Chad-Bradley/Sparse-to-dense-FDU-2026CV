@@ -46,15 +46,20 @@ scripts/ablation/
 │   ├── sentinel.sh
 │   ├── mask.sh
 │   └── sparse.sh
-└── 05_network/
-    ├── multiscale.sh
-    ├── unet_skips.sh
-    ├── multiscale_unet_skips.sh
-    ├── refiner.sh
-    └── continued_control.sh
+├── 05_network/
+│   ├── multiscale.sh
+│   ├── unet_skips.sh
+│   ├── multiscale_unet_skips.sh
+│   ├── refiner.sh
+│   └── continued_control.sh
+└── 06_sampling/
+    ├── paper20.sh
+    ├── paper50.sh
+    └── paper200.sh
 ```
 
-每个 seed 共 28 个 run：基线 1 + 损失 6 + 增强 9 + 上采样 4 + 无效点 3 + 结构 5。
+每个 seed 共 31 个 run：基线 1 + 损失 6 + 增强 9 + 上采样 4 + 无效点 3
++ 结构 5 + 论文协议 3。
 
 ## 每个脚本做什么
 
@@ -141,9 +146,28 @@ scripts/ablation/
 | `refiner.sh` | `ab_struct_refiner` | `--refiner cspn-lite --init-checkpoint ab_base_sd{SEED}/best.pth.tar --refiner-only-epochs 3 --epochs 8 --refiner-lr 0.001 --joint-lr 0.0001` | 3 轮冻结主网络 + 5 轮联合微调 |
 | `continued_control.sh` | `ab_struct_cont` | `--init-checkpoint ab_base_sd{SEED}/best.pth.tar --epochs 5 --joint-lr 0.0001` | 同一初始化、不用精炼头，多训 5 轮的对照 |
 
+### 06_sampling
+
+按论文设置复现 20 / 50 / 200 个稀疏点的三组实验。采样方式用论文的
+Bernoulli 采样（`p = m / n_valid`，实际点数在 m 附近波动），训练超参也按论文覆盖：
+
+| 脚本 | run 名 | 点数 | 覆盖参数 |
+|---|---|---|---|
+| `paper20.sh` | `ab_paper20` | 20 | `--sparsifier probabilistic --num-samples 20 --batch-size 16 --epochs 20 --lr 0.01 --lr-step 5 --lr-gamma 0.2 --weight-decay 0.0001 --clip-grad-norm 0` |
+| `paper50.sh` | `ab_paper50` | 50 | 同上，`--num-samples 50` |
+| `paper200.sh` | `ab_paper200` | 200 | 同上，`--num-samples 200` |
+
+三组都：batch 16、20 epoch、初始 lr 0.01、每 5 epoch 衰减到 20%、weight decay 1e-4；
+其余数据/增广设置沿用基线（ImageNet 归一化、no-Lighting、几何增广 + ColorJitter 0.4）。
+基线仍是严格 500 点（`ab_base`），不受影响。
+
+`probabilistic` 的实际点数会在目标值附近波动（标准差约 `sqrt(m(1-p))`），
+和 `uniform` 的「严格恰好 N 点」不同。若想改成严格 20/50/200 点，
+把脚本里的 `--sparsifier probabilistic` 去掉即可。
+
 ## 课程作业建议：不用全跑
 
-完整矩阵是 28 个配置 × N 个 seed（3 seed 共 84 个 run），课程大作业一般不需要。
+完整矩阵是 31 个配置 × N 个 seed（3 seed 共 93 个 run），课程大作业一般不需要。
 **评分看的是每个结论是否有对照，而不是开关数量**；没有对应结论的配置就不用跑。
 
 ### 判断标准
@@ -172,6 +196,19 @@ scripts/ablation/
 | 数据增强 | `02_augmentation/none.sh`、`no_geometry.sh`、`no_color.sh`（想写「加增强」再加 `lighting.sh` 或 `translate20.sh`） | 3–5 |
 
 这样约 17–20 个 run，覆盖四路融合工作的主要结论。
+
+### 如果要对齐论文设置（+3 个 run）
+
+主实验仍然用严格 500 点；单独跑论文协议的 20 / 50 / 200 三组：
+
+```bash
+SEED=0 bash scripts/ablation/06_sampling/paper20.sh
+SEED=0 bash scripts/ablation/06_sampling/paper50.sh
+SEED=0 bash scripts/ablation/06_sampling/paper200.sh
+```
+
+这三组已经覆盖 batch 16、20 epoch、lr 每 5 轮 ×0.2、weight decay 1e-4，
+和主消融的训练设置不同，报告里单独列一节说明即可。
 
 ### 建议不跑的脚本
 

@@ -10,7 +10,8 @@ import torch
 from torch.utils.data import Dataset
 
 # 引入新的采样器
-from s2d.data.sparse import UniformSampling, DynamicUniformSampling, GridSampling
+from s2d.data.sparse import (UniformSampling, ProbabilisticSampling,
+                             DynamicUniformSampling, GridSampling)
 # 引入平移变换
 from s2d.data.transforms import (
     CenterCrop, ColorJitter, Compose, HorizontalFlip,
@@ -123,6 +124,9 @@ class NYUDataset(Dataset):
             # 根据传入的 sparsifier 名称选择采样器
             if sparsifier == "uniform":
                 self.sparsifier = UniformSampling(num_samples, max_depth=max_depth)
+            elif sparsifier == "probabilistic":
+                self.sparsifier = ProbabilisticSampling(
+                    num_samples, max_depth=max_depth)
             elif sparsifier == "dynamic_uniform":
                 self.sparsifier = DynamicUniformSampling(100, 1000, max_depth=max_depth)
             elif sparsifier == "grid":

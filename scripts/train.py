@@ -67,8 +67,9 @@ def parse_args(argv=None):
     p.add_argument("-s", "--num-samples", type=int, default=d.num_samples)
     p.add_argument("--max-depth", type=float, default=d.max_depth)
     # --- 数据增强：放开--sparsifier限制，新增--depth-noise-std参数 ---
-    p.add_argument("--sparsifier", default=d.sparsifier, 
-                   choices=["uniform", "dynamic_uniform", "grid"])
+    p.add_argument("--sparsifier", default=d.sparsifier,
+                   choices=["uniform", "probabilistic",
+                            "dynamic_uniform", "grid"])
     p.add_argument("--depth-noise-std", type=float, default=d.depth_noise_std,
                    help="给稀疏深度点施加高斯噪声的标准差，0 = 关闭")
     p.add_argument("--no-rgb-normalize", dest="rgb_normalize",
