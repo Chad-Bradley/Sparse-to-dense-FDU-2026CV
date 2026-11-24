@@ -37,8 +37,9 @@ CONFIG_FIELDS = [
     "criterion", "invalid_mode", "learned_upsample",
     "multiscale", "unet_skips", "refiner", "prop_kernel", "prop_steps",
     "preserve_sparse", "depth_noise_std", "translate_px", "color_jitter",
-    "lighting_std", "rgb_normalize", "batch_size", "epochs", "lr",
-    "lr_step", "lr_gamma", "weight_decay", "clip_grad_norm",
+    "lighting_std", "rgb_normalize", "geo_resize_height", "geo_rotate_deg",
+    "resize_interpolation", "batch_size", "epochs", "lr",
+    "lr_step", "lr_gamma", "nesterov", "weight_decay", "clip_grad_norm",
     "seed", "val_sampling_seed",
 ]
 

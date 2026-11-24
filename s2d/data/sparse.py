@@ -68,6 +68,39 @@ class ProbabilisticSampling:
         return mask
 
 
+class LuaProbabilisticSampling:
+    """Lua 原版的 Bernoulli 采样：每个像素以 p = num_samples / (H*W) 被选中。
+
+    有效像素只占全图约 70%，所以实际有效点数约为 0.7 * num_samples；
+    这与 ``ProbabilisticSampling`` 的 p = num_samples / n_valid 不同。
+    """
+    name = "lua_probabilistic"
+
+    def __init__(self, num_samples=500, max_depth=np.inf):
+        self.num_samples = int(num_samples)
+        self.max_depth = float(max_depth)
+
+    def __repr__(self):
+        return "LuaProbabilisticSampling(n={}, max_depth={})".format(
+            self.num_samples, self.max_depth)
+
+    def __call__(self, depth):
+        depth = np.asarray(depth)
+        valid = depth > 0
+        if np.isfinite(self.max_depth):
+            valid &= depth <= self.max_depth
+
+        mask = np.zeros(depth.shape, dtype=bool)
+        if self.num_samples <= 0:
+            return mask
+
+        # Lua: prob = N / (H * W)，而不是 N / n_valid
+        p = min(1.0, self.num_samples / float(depth.size))
+        if p <= 0:
+            return mask
+        return np.bitwise_and(valid, np.random.random(depth.shape) < p)
+
+
 class DynamicUniformSampling:
     """动态随机数量采样：每次随机取 [min_samples, max_samples] 之间的点数。"""
     name = "dynamic_uniform"

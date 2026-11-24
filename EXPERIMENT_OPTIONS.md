@@ -110,20 +110,24 @@ loss += mean(relu(1e-6 - pred))       # 仅在有效像素上
 | 维度 | 命令行 | `train.sh` 环境变量 | 默认 | 说明 |
 |---|---|---|---|---|
 | 几何增广总开关 | `--no-geometric-aug` | `GEOMETRIC_AUG=0` | 开启 | 关闭缩放/旋转/翻转/平移，训练回退到确定性 resize+crop |
+| 参考缩放高度 | `--geo-resize-height N` | — | `250` | 训练第一次 Resize 的高度；Lua 用 240 |
+| 最大旋转角 | `--geo-rotate-deg N` | — | `5` | `angle ~ U[-N, N]`；Lua 用 2.5 |
+| Resize 插值 | `--resize-interpolation` | — | `nearest` | `nearest` / `bilinear` / `bicubic`；Lua 用 bicubic |
 | 随机平移 | `--translate-px N` | `TRANSLATE_PX` | `20` | `tx, ty ~ U[-N, N]`；`0` = 关闭 |
 | 颜色抖动 | `--color-jitter N` | `COLOR_JITTER` | `0.4` | 亮度/对比度/饱和度共用强度；`0` = 关闭 |
 | Lighting | `--lighting-std N` | `LIGHTING_STD` | `0.1` | AlexNet PCA 光照，空间恒定；`0` = 关闭 |
 | 归一化 | `--no-rgb-normalize` | `RGB_NORMALIZE=0` | 开启 | ImageNet mean/std 标准化（训练+验证） |
-| 稀疏采样方式 | `--sparsifier` | —（追加 CLI 参数） | `uniform` | `uniform` / `probabilistic` / `dynamic_uniform` / `grid` |
-| 稀疏点数 | `--num-samples` | `SAMPLES` | `500` | 仅 `uniform` 使用 |
+| 稀疏采样方式 | `--sparsifier` | —（追加 CLI 参数） | `uniform` | `uniform` / `probabilistic` / `lua_probabilistic` / `dynamic_uniform` / `grid` |
+| 稀疏点数 | `--num-samples` | `SAMPLES` | `500` | `uniform` / `probabilistic` / `lua_probabilistic` 使用 |
 | 深度噪声 | `--depth-noise-std N` | CLI 追加 | `0.0` | 只给被选中的稀疏点加高斯噪声，训练时生效 |
 | 验证采样种子 | `--val-sampling-seed` | `VAL_SAMPLING_SEED` | `0` | 固定验证集观测点 |
 
 ### 3.2 固定、不可单独调节的部分
 
-- 几何增广（开启时）：缩放 `s~U(1.0,1.5)`、旋转 `±5°`、水平翻转 `p=0.5`、
-  中心裁剪 `228×304`；参数范围写死在 `dataset._geometry`。
-- 插值方式：全部最近邻（深度图必须）。
+- 几何增广（开启时）：缩放 `s~U(1.0,1.5)`、水平翻转 `p=0.5`、中心裁剪 `228×304`；
+  参考高度、旋转角、插值方式可通过上面的参数调整。
+- 默认插值方式为最近邻；Lua 原版用 bicubic（深度图也 bicubic，会产生少量负值，
+  后续用 `depth > 0` 掩码过滤）。
 - 颜色抖动三个因子共用同一个强度，执行顺序随机。
 - 验证集和 `evaluate.py` / `analyze.py` 强制关闭增广。
 
@@ -132,11 +136,13 @@ loss += mean(relu(1e-6 - pred))       # 仅在有效像素上
 | `--sparsifier` | 行为 |
 |---|---|
 | `uniform` | 有效像素中无放回抽恰好 `N` 点（不足取全部） |
-| `probabilistic` | 每个有效像素以 `p = N / n_valid` 独立采样（论文的 Bernoulli 采样，实际点数在 `N` 附近波动） |
+| `probabilistic` | 每个有效像素以 `p = N / n_valid` 独立采样（实际点数在 `N` 附近波动） |
+| `lua_probabilistic` | 每个像素以 `p = N / (H·W)` 独立采样（Lua 原版；实际有效点约 0.7N） |
 | `dynamic_uniform` | 每张图随机 `k ∈ [100, 1000)`，再按有效像素数截断 |
 | `grid` | 每隔 10 像素取一个点 |
 
-> 原论文使用 20 / 50 / 200 三组稀疏点数，采样方式为 Bernoulli `p=m/n_valid`；
+> 原论文使用 20 / 50 / 200 三组稀疏点数，采样方式为 Bernoulli；Lua 原版用
+> `p=m/(H·W)`（本仓库的 `lua_probabilistic`），实际有效点约 0.7m；
 > 500 点常见于后续工作（如 CSPN）把 Sparse-to-Dense 作为 baseline 时的设置。
 > 本仓库主实验按课程要求使用严格 500 点。
 
@@ -290,9 +296,9 @@ LIGHTING_STD=0.1 bash train.sh
 TRANSLATE_PX=0 bash train.sh
 python -m scripts.train --depth-noise-std 0.05
 python -m scripts.train --sparsifier dynamic_uniform
-python -m scripts.train --sparsifier probabilistic --num-samples 20
-python -m scripts.train --sparsifier probabilistic --num-samples 50
-python -m scripts.train --sparsifier probabilistic --num-samples 200
+SEED=0 bash scripts/ablation/06_sampling/paper20.sh
+SEED=0 bash scripts/ablation/06_sampling/paper50.sh
+SEED=0 bash scripts/ablation/06_sampling/paper200.sh
 
 # 损失函数
 python -m scripts.train --criterion berhu

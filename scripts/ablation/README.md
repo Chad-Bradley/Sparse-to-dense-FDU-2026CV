@@ -148,22 +148,33 @@ scripts/ablation/
 
 ### 06_sampling
 
-按论文设置复现 20 / 50 / 200 个稀疏点的三组实验。采样方式用论文的
-Bernoulli 采样（`p = m / n_valid`，实际点数在 m 附近波动），训练超参也按论文覆盖：
+按 Lua/论文原版协议复现 20 / 50 / 200 个稀疏点的三组实验。
 
-| 脚本 | run 名 | 点数 | 覆盖参数 |
-|---|---|---|---|
-| `paper20.sh` | `ab_paper20` | 20 | `--sparsifier probabilistic --num-samples 20 --batch-size 16 --epochs 20 --lr 0.01 --lr-step 5 --lr-gamma 0.2 --weight-decay 0.0001 --clip-grad-norm 0` |
-| `paper50.sh` | `ab_paper50` | 50 | 同上，`--num-samples 50` |
-| `paper200.sh` | `ab_paper200` | 200 | 同上，`--num-samples 200` |
+| 脚本 | run 名 | 点数 |
+|---|---|---|
+| `paper20.sh` | `ab_paper20` | 20 |
+| `paper50.sh` | `ab_paper50` | 50 |
+| `paper200.sh` | `ab_paper200` | 200 |
 
-三组都：batch 16、20 epoch、初始 lr 0.01、每 5 epoch 衰减到 20%、weight decay 1e-4；
-其余数据/增广设置沿用基线（ImageNet 归一化、no-Lighting、几何增广 + ColorJitter 0.4）。
-基线仍是严格 500 点（`ab_base`），不受影响。
+三组共同的 Lua 对齐参数：
 
-`probabilistic` 的实际点数会在目标值附近波动（标准差约 `sqrt(m(1-p))`），
-和 `uniform` 的「严格恰好 N 点」不同。若想改成严格 20/50/200 点，
-把脚本里的 `--sparsifier probabilistic` 去掉即可。
+```text
+--sparsifier lua_probabilistic    # Bernoulli p = m/(H*W)，实际有效点约 0.7m
+--batch-size 16 --epochs 20
+--lr 0.01 --lr-step 5 --lr-gamma 0.2 --weight-decay 0.0001
+--nesterov                        # Lua 用 Nesterov SGD
+--lighting-std 0.1                # Lua 用 AlexNet PCA Lighting
+--geo-resize-height 240           # Lua 训练缩放 240*s
+--geo-rotate-deg 2.5              # Lua 有效旋转约 ±2.5°
+--resize-interpolation bicubic    # Lua RGB/深度 bicubic
+--clip-grad-norm 0                # 原版没有梯度裁剪
+```
+
+基线仍然是严格 500 点（`ab_base`），不受影响。
+
+注意 `lua_probabilistic` 的 `p = N/(H*W)`，和 `probabilistic` 的
+`p = N/n_valid` 不同：同样写 200，Lua 实际只选中约 140 个有效点。
+若想改成严格 20/50/200 点，把 `--sparsifier lua_probabilistic` 换成 `uniform`。
 
 ## 课程作业建议：不用全跑
 

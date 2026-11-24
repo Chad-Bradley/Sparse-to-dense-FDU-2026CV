@@ -11,7 +11,8 @@ from torch.utils.data import Dataset
 
 # 引入新的采样器
 from s2d.data.sparse import (UniformSampling, ProbabilisticSampling,
-                             DynamicUniformSampling, GridSampling)
+                             LuaProbabilisticSampling, DynamicUniformSampling,
+                             GridSampling)
 # 引入平移变换
 from s2d.data.transforms import (
     CenterCrop, ColorJitter, Compose, HorizontalFlip,
@@ -82,6 +83,10 @@ class NYUDataset(Dataset):
                  color_jitter=0.4,
                  # 几何增广总开关（缩放/旋转/翻转/平移）
                  geometric_aug=True,
+                 # 几何增广参数：第一次 Resize 的参考高度 / 最大旋转角度 / 插值方式
+                 geo_resize_height=250.0,
+                 geo_rotate_deg=5.0,
+                 resize_interpolation="nearest",
                  # 稀疏深度噪声强度（0 = 关闭）
                  depth_noise_std=0.0,
                  # 验证集稀疏采样种子，保证每次评估的观测点一致
@@ -108,6 +113,9 @@ class NYUDataset(Dataset):
                                          saturation=color_jitter)
                              if color_jitter > 0 else None)
         self.geometric_aug = bool(geometric_aug)
+        self.geo_resize_height = float(geo_resize_height)
+        self.geo_rotate_deg = float(geo_rotate_deg)
+        self.resize_interpolation = resize_interpolation
         # 与 Lua 原版一致：RGB 先 /255，再做 Lighting（仅训练），
         # 最后做 ImageNet 归一化（训练/验证都做）。
         self.normalize = Normalize() if rgb_normalize else None
@@ -126,6 +134,9 @@ class NYUDataset(Dataset):
                 self.sparsifier = UniformSampling(num_samples, max_depth=max_depth)
             elif sparsifier == "probabilistic":
                 self.sparsifier = ProbabilisticSampling(
+                    num_samples, max_depth=max_depth)
+            elif sparsifier == "lua_probabilistic":
+                self.sparsifier = LuaProbabilisticSampling(
                     num_samples, max_depth=max_depth)
             elif sparsifier == "dynamic_uniform":
                 self.sparsifier = DynamicUniformSampling(100, 1000, max_depth=max_depth)
@@ -149,7 +160,8 @@ class NYUDataset(Dataset):
         if self.augment and self.geometric_aug:
             # 随机缩放 + 旋转 + 翻转，参数范围与上游 nyu_dataloader 一致。
             s = np.random.uniform(1.0, 1.5)
-            angle = np.random.uniform(-5.0, 5.0)
+            angle = np.random.uniform(-self.geo_rotate_deg,
+                                      self.geo_rotate_deg)
             do_flip = np.random.rand() < 0.5
 
             # 图像放大 s 倍相当于相机拉近，深度应该除以 s 才能保持物理一致；
@@ -157,9 +169,10 @@ class NYUDataset(Dataset):
             depth = depth / s
 
             layers = [
-                # 先缩到 250 高再旋转：旋转在原尺寸（480×640）上很慢，
+                # 先缩到参考高度再旋转：旋转在原尺寸（480×640）上很慢，
                 # 这是上游为效率做的预处理。
-                Resize(250.0 / 480),
+                Resize(self.geo_resize_height / 480.0,
+                       interpolation=self.resize_interpolation),
             ]
             if self.translate_px > 0:
                 # 在旋转、裁剪之前平移；超出边界的区域补 0（无效深度）。
@@ -168,7 +181,7 @@ class NYUDataset(Dataset):
                 layers.append(RandomTranslate(tx, ty))
             layers += [
                 Rotate(angle),
-                Resize(s),
+                Resize(s, interpolation=self.resize_interpolation),
                 CenterCrop(self.output_size),
                 HorizontalFlip(do_flip),
             ]
@@ -176,7 +189,8 @@ class NYUDataset(Dataset):
         else:
             # 验证集，或训练时 --no-geometric-aug：只缩放 + 中心裁剪。
             transform = Compose([
-                Resize(240.0 / 480),
+                Resize(240.0 / 480,
+                       interpolation=self.resize_interpolation),
                 CenterCrop(self.output_size),
             ])
 

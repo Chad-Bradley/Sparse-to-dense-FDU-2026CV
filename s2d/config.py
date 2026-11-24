@@ -58,6 +58,10 @@ class Config:
     color_jitter: float = 0.4
     # 缩放 / 旋转 / 翻转 / 平移等几何增广的总开关
     geometric_aug: bool = True
+    # 几何增广参数：第一次 Resize 的参考高度 / 最大旋转角度 / 插值方式
+    geo_resize_height: float = 250.0
+    geo_rotate_deg: float = 5.0
+    resize_interpolation: str = "nearest"  # nearest | bilinear | bicubic
 
     # --- 模型（阶段 A 一律用上游仓库设置，不做改进）---
     arch: str = "resnet50"
@@ -88,6 +92,7 @@ class Config:
     weight_decay: float = 1e-4
     lr_step: int = 5
     lr_gamma: float = 0.1
+    nesterov: bool = False
     # 梯度裁剪的全局范数上限；0 = 关闭。用于稳定 sparse 前端等新模块。
     clip_grad_norm: float = 0.0
     criterion: str = "l1"
@@ -125,6 +130,11 @@ class Config:
             raise ValueError("Learning rates must be positive")
         if self.clip_grad_norm < 0:
             raise ValueError("clip_grad_norm must be nonnegative")
+        if self.resize_interpolation not in ("nearest", "bilinear", "bicubic"):
+            raise ValueError(
+                "resize_interpolation must be nearest/bilinear/bicubic")
+        if self.geo_resize_height <= 0 or self.geo_rotate_deg < 0:
+            raise ValueError("invalid geo_resize_height/geo_rotate_deg")
         if self.val_sampling_seed < 0:
             raise ValueError("val_sampling_seed must be nonnegative")
         if self.translate_px < 0:

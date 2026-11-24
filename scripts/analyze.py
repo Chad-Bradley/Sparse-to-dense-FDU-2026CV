@@ -92,6 +92,7 @@ def main():
         max_depth=cfg.max_depth, sparsifier=cfg.sparsifier,
         output_size=cfg.output_size,
         rgb_normalize=cfg.rgb_normalize, lighting_std=cfg.lighting_std,
+        resize_interpolation=getattr(cfg, "resize_interpolation", "nearest"),
         val_sampling_seed=cfg.val_sampling_seed,
         # 分析必须是确定性的：即使 --split train 也不要随机增广/光照噪声
         augment=False)

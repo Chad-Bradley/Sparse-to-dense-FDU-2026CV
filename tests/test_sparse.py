@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from s2d.data.sparse import ProbabilisticSampling
+from s2d.data.sparse import LuaProbabilisticSampling, ProbabilisticSampling
 
 
 def make_depth(h=100, w=100, zero_frac=0.2):
@@ -55,6 +55,16 @@ class TestProbabilisticSampling(unittest.TestCase):
         np.random.seed(42)
         second = ProbabilisticSampling(500)(depth)
         self.assertTrue(np.array_equal(first, second))
+
+    def test_lua_probabilistic_uses_full_image_denominator(self):
+        # 80% 有效像素、p = 500 / 10000，期望选中 0.05 * 8000 = 400 个有效点
+        depth = make_depth(zero_frac=0.2)
+        np.random.seed(0)
+        mask = LuaProbabilisticSampling(500)(depth)
+        self.assertTrue(np.all(depth[mask] > 0))
+        count = int(mask.sum())
+        self.assertGreater(count, 300)
+        self.assertLess(count, 500)
 
 
 if __name__ == "__main__":

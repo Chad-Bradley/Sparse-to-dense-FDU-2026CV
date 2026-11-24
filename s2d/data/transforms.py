@@ -23,6 +23,7 @@ from torchvision.transforms import functional as TF
 _INTERPOLATION = {
     "nearest": cv2.INTER_NEAREST,
     "bilinear": cv2.INTER_LINEAR,
+    "bicubic": cv2.INTER_CUBIC,
 }
 
 

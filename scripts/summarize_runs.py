@@ -70,6 +70,14 @@ def setting_summary(cfg: dict) -> str:
         parts.append(str(cfg["refiner"]))
     if cfg.get("sparsifier", "uniform") != "uniform":
         parts.append(str(cfg["sparsifier"]))
+    if cfg.get("nesterov"):
+        parts.append("nesterov")
+    if cfg.get("resize_interpolation", "nearest") != "nearest":
+        parts.append(str(cfg["resize_interpolation"]))
+    if cfg.get("geo_resize_height", 250.0) != 250.0 \
+       or cfg.get("geo_rotate_deg", 5.0) != 5.0:
+        parts.append("geo{}/{}deg".format(
+            cfg.get("geo_resize_height"), cfg.get("geo_rotate_deg")))
     if cfg.get("batch_size", 8) != 8 or cfg.get("epochs", 15) != 15:
         parts.append("b{}/e{}".format(cfg.get("batch_size"), cfg.get("epochs")))
     return " ".join(parts)

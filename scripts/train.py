@@ -68,7 +68,7 @@ def parse_args(argv=None):
     p.add_argument("--max-depth", type=float, default=d.max_depth)
     # --- 数据增强：放开--sparsifier限制，新增--depth-noise-std参数 ---
     p.add_argument("--sparsifier", default=d.sparsifier,
-                   choices=["uniform", "probabilistic",
+                   choices=["uniform", "probabilistic", "lua_probabilistic",
                             "dynamic_uniform", "grid"])
     p.add_argument("--depth-noise-std", type=float, default=d.depth_noise_std,
                    help="给稀疏深度点施加高斯噪声的标准差，0 = 关闭")
@@ -84,6 +84,14 @@ def parse_args(argv=None):
     p.add_argument("--no-geometric-aug", dest="geometric_aug", action="store_false",
                    default=d.geometric_aug,
                    help="关闭缩放/旋转/翻转/平移等几何增广")
+    p.add_argument("--geo-resize-height", type=float,
+                   default=d.geo_resize_height,
+                   help="训练几何增广第一次 Resize 的参考高度（默认 250）")
+    p.add_argument("--geo-rotate-deg", type=float, default=d.geo_rotate_deg,
+                   help="训练随机旋转的最大角度（默认 ±5°）")
+    p.add_argument("--resize-interpolation", default=d.resize_interpolation,
+                   choices=["nearest", "bilinear", "bicubic"],
+                   help="Resize 插值方式（默认 nearest；Lua 用 bicubic）")
     # 模型
     p.add_argument("-a", "--arch", default=d.arch, choices=["resnet18", "resnet50"])
     p.add_argument("-d", "--decoder", default=d.decoder,
@@ -112,6 +120,8 @@ def parse_args(argv=None):
     p.add_argument("--eval-batch-size", type=int, default=d.eval_batch_size)
     p.add_argument("--lr", type=float, default=d.lr)
     p.add_argument("--momentum", type=float, default=d.momentum)
+    p.add_argument("--nesterov", action="store_true", default=d.nesterov,
+                   help="SGD 使用 Nesterov momentum")
     p.add_argument("--weight-decay", type=float, default=d.weight_decay)
     p.add_argument("--lr-step", type=int, default=d.lr_step)
     p.add_argument("--lr-gamma", type=float, default=d.lr_gamma)
@@ -177,6 +187,9 @@ def build_loaders(cfg, limit_train=0, limit_val=0):
         translate_px=cfg.translate_px,
         color_jitter=cfg.color_jitter,
         geometric_aug=cfg.geometric_aug,
+        geo_resize_height=cfg.geo_resize_height,
+        geo_rotate_deg=cfg.geo_rotate_deg,
+        resize_interpolation=cfg.resize_interpolation,
         depth_noise_std=cfg.depth_noise_std,
         val_sampling_seed=cfg.val_sampling_seed,
     )

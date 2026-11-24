@@ -28,7 +28,8 @@ def make_optimizer(model, cfg, epoch):
     model.set_backbone_frozen(stage_for_epoch(cfg, epoch) == "refiner_only")
     return torch.optim.SGD([p for p in model.parameters() if p.requires_grad],
                            lr=stage_lr(cfg, epoch), momentum=cfg.momentum,
-                           weight_decay=cfg.weight_decay)
+                           weight_decay=cfg.weight_decay,
+                           nesterov=getattr(cfg, "nesterov", False))
 
 
 def initialize_weights(model, cfg, checkpoint):

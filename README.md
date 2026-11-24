@@ -160,13 +160,16 @@ bash train.sh --invalid-mode sparse --learned-upsample --depth-noise-std 0.05
 | `-m, --modality` | `rgbd` | `rgb` / `d` / `rgbd` |
 | `-s, --num-samples` | `500` | **严格无放回**采样 N 个点 |
 | `--max-depth` | `-1.0` | 负数 = 不限制最大深度 |
-| `--sparsifier` | `uniform` | `uniform`（严格 N 点）/ `probabilistic`（Bernoulli p=N/n_valid）/ `dynamic_uniform` / `grid` |
+| `--sparsifier` | `uniform` | `uniform`（严格 N 点）/ `probabilistic`（p=N/n_valid）/ `lua_probabilistic`（p=N/(H·W)）/ `dynamic_uniform` / `grid` |
 | `--depth-noise-std` | `0.0` | 稀疏深度高斯噪声标准差；`0` = 关闭 |
 | `--no-rgb-normalize` | 关闭 | 加了这个参数才关闭 ImageNet 归一化 |
 | `--lighting-std` | `0.1` | Lighting 强度；`0` = 关闭 |
 | `--translate-px` | `20` | 随机平移的最大像素数（`tx, ty ~ U[-N, N]`）；`0` = 关闭 |
 | `--color-jitter` | `0.4` | 颜色抖动强度（亮度/对比度/饱和度共用）；`0` = 关闭 |
 | `--no-geometric-aug` | 关闭 | 关掉缩放/旋转/翻转/平移等几何增广 |
+| `--geo-resize-height` | `250` | 训练第一次 Resize 的参考高度；Lua 用 240 |
+| `--geo-rotate-deg` | `5` | 最大旋转角度；Lua 用 2.5 |
+| `--resize-interpolation` | `nearest` | `nearest` / `bilinear` / `bicubic`；Lua 用 `bicubic` |
 
 ### 模型（TASK2 消融）
 
@@ -201,6 +204,7 @@ bash train.sh --invalid-mode sparse --learned-upsample --depth-noise-std 0.05
 | `--eval-batch-size` | `1` | 验证 batch；image 口径要求 1 |
 | `--lr` | `0.01` | 初始学习率 |
 | `--momentum` | `0.9` | SGD momentum |
+| `--nesterov` | 关闭 | 使用 Nesterov momentum（Lua 原版开启） |
 | `--weight-decay` | `1e-4` | weight decay |
 | `--lr-step` | `5` | 每多少个 epoch 衰减一次 |
 | `--lr-gamma` | `0.1` | 每次衰减乘数 |
