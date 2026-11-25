@@ -112,7 +112,8 @@ loss += mean(relu(1e-6 - pred))       # 仅在有效像素上
 | 几何增广总开关 | `--no-geometric-aug` | `GEOMETRIC_AUG=0` | 开启 | 关闭缩放/旋转/翻转/平移，训练回退到确定性 resize+crop |
 | 参考缩放高度 | `--geo-resize-height N` | — | `250` | 训练第一次 Resize 的高度；Lua 用 240 |
 | 最大旋转角 | `--geo-rotate-deg N` | — | `5` | `angle ~ U[-N, N]`；Lua 用 2.5 |
-| Resize 插值 | `--resize-interpolation` | — | `nearest` | `nearest` / `bilinear` / `bicubic`；Lua 用 bicubic |
+| RGB Resize 插值 | `--resize-interpolation` | — | `nearest` | `nearest` / `bilinear` / `bicubic`；Lua 用 bicubic |
+| 深度 Resize 插值 | `--depth-resize-interpolation` | — | `nearest` | 建议保持 `nearest`，bicubic 会在无效区域产生虚假深度 |
 | 随机平移 | `--translate-px N` | `TRANSLATE_PX` | `20` | `tx, ty ~ U[-N, N]`；`0` = 关闭 |
 | 颜色抖动 | `--color-jitter N` | `COLOR_JITTER` | `0.4` | 亮度/对比度/饱和度共用强度；`0` = 关闭 |
 | Lighting | `--lighting-std N` | `LIGHTING_STD` | `0.1` | AlexNet PCA 光照，空间恒定；`0` = 关闭 |
@@ -126,8 +127,9 @@ loss += mean(relu(1e-6 - pred))       # 仅在有效像素上
 
 - 几何增广（开启时）：缩放 `s~U(1.0,1.5)`、水平翻转 `p=0.5`、中心裁剪 `228×304`；
   参考高度、旋转角、插值方式可通过上面的参数调整。
-- 默认插值方式为最近邻；Lua 原版用 bicubic（深度图也 bicubic，会产生少量负值，
-  后续用 `depth > 0` 掩码过滤）。
+- 默认插值方式为最近邻。Lua 原版 RGB 用 bicubic；**深度仍建议用 nearest**，
+  否则 bicubic 会在无效区域 ringing 出小的正深度，被误当成有效目标，
+  导致 AbsRel/δ1 异常（训练日志里 `absrel` 可能到几百）。
 - 颜色抖动三个因子共用同一个强度，执行顺序随机。
 - 验证集和 `evaluate.py` / `analyze.py` 强制关闭增广。
 

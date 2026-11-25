@@ -91,7 +91,11 @@ def parse_args(argv=None):
                    help="训练随机旋转的最大角度（默认 ±5°）")
     p.add_argument("--resize-interpolation", default=d.resize_interpolation,
                    choices=["nearest", "bilinear", "bicubic"],
-                   help="Resize 插值方式（默认 nearest；Lua 用 bicubic）")
+                   help="RGB Resize 插值方式（默认 nearest；Lua 用 bicubic）")
+    p.add_argument("--depth-resize-interpolation",
+                   default=d.depth_resize_interpolation,
+                   choices=["nearest", "bilinear", "bicubic"],
+                   help="深度 Resize 插值方式（默认 nearest，避免插出虚假深度）")
     # 模型
     p.add_argument("-a", "--arch", default=d.arch, choices=["resnet18", "resnet50"])
     p.add_argument("-d", "--decoder", default=d.decoder,
@@ -190,6 +194,7 @@ def build_loaders(cfg, limit_train=0, limit_val=0):
         geo_resize_height=cfg.geo_resize_height,
         geo_rotate_deg=cfg.geo_rotate_deg,
         resize_interpolation=cfg.resize_interpolation,
+        depth_resize_interpolation=cfg.depth_resize_interpolation,
         depth_noise_std=cfg.depth_noise_std,
         val_sampling_seed=cfg.val_sampling_seed,
     )

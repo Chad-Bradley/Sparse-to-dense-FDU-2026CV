@@ -45,6 +45,8 @@ def load_dataset(cfg, data_root, split):
         geo_resize_height=getattr(cfg, "geo_resize_height", 250.0),
         geo_rotate_deg=getattr(cfg, "geo_rotate_deg", 5.0),
         resize_interpolation=getattr(cfg, "resize_interpolation", "nearest"),
+        depth_resize_interpolation=getattr(
+            cfg, "depth_resize_interpolation", "nearest"),
         depth_noise_std=cfg.depth_noise_std,
         val_sampling_seed=cfg.val_sampling_seed,
         augment=False,

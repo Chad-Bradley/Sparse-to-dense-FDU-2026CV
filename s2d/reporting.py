@@ -18,11 +18,13 @@ GROUP_PREFIXES = (
     ("ab_struct_", "network"),
     ("ab_paper", "paper_protocol"),
     ("ab_samp_", "sampling"),
+    ("ab_parity_", "parity"),
 )
 
 GROUP_ORDER = [
     "baseline", "loss", "augmentation", "upsampling",
-    "invalid_points", "network", "paper_protocol", "sampling", "other",
+    "invalid_points", "network", "paper_protocol", "sampling",
+    "parity", "other",
 ]
 
 METRIC_COLUMNS = [
@@ -38,7 +40,7 @@ CONFIG_FIELDS = [
     "multiscale", "unet_skips", "refiner", "prop_kernel", "prop_steps",
     "preserve_sparse", "depth_noise_std", "translate_px", "color_jitter",
     "lighting_std", "rgb_normalize", "geo_resize_height", "geo_rotate_deg",
-    "resize_interpolation", "batch_size", "epochs", "lr",
+    "resize_interpolation", "depth_resize_interpolation", "batch_size", "epochs", "lr",
     "lr_step", "lr_gamma", "nesterov", "weight_decay", "clip_grad_norm",
     "seed", "val_sampling_seed",
 ]

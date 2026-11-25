@@ -87,6 +87,7 @@ class NYUDataset(Dataset):
                  geo_resize_height=250.0,
                  geo_rotate_deg=5.0,
                  resize_interpolation="nearest",
+                 depth_resize_interpolation="nearest",
                  # 稀疏深度噪声强度（0 = 关闭）
                  depth_noise_std=0.0,
                  # 验证集稀疏采样种子，保证每次评估的观测点一致
@@ -116,6 +117,7 @@ class NYUDataset(Dataset):
         self.geo_resize_height = float(geo_resize_height)
         self.geo_rotate_deg = float(geo_rotate_deg)
         self.resize_interpolation = resize_interpolation
+        self.depth_resize_interpolation = depth_resize_interpolation
         # 与 Lua 原版一致：RGB 先 /255，再做 Lighting（仅训练），
         # 最后做 ImageNet 归一化（训练/验证都做）。
         self.normalize = Normalize() if rgb_normalize else None
@@ -168,34 +170,47 @@ class NYUDataset(Dataset):
             # 否则同一物体在增广后深度和尺寸对不上，网络学到的是错误监督。
             depth = depth / s
 
-            layers = [
-                # 先缩到参考高度再旋转：旋转在原尺寸（480×640）上很慢，
-                # 这是上游为效率做的预处理。
-                Resize(self.geo_resize_height / 480.0,
-                       interpolation=self.resize_interpolation),
-            ]
+            # RGB 和深度共用同一组几何参数，但 Resize 的插值方式可以不同：
+            # 深度默认 nearest，避免 bicubic 在无效区域 ringing 出虚假深度。
+            layers_rgb = [Resize(self.geo_resize_height / 480.0,
+                                 interpolation=self.resize_interpolation)]
+            layers_depth = [Resize(self.geo_resize_height / 480.0,
+                                   interpolation=self.depth_resize_interpolation)]
             if self.translate_px > 0:
                 # 在旋转、裁剪之前平移；超出边界的区域补 0（无效深度）。
                 tx = np.random.randint(-self.translate_px, self.translate_px + 1)
                 ty = np.random.randint(-self.translate_px, self.translate_px + 1)
-                layers.append(RandomTranslate(tx, ty))
-            layers += [
+                layers_rgb.append(RandomTranslate(tx, ty))
+                layers_depth.append(RandomTranslate(tx, ty))
+            tail_rgb = [
                 Rotate(angle),
                 Resize(s, interpolation=self.resize_interpolation),
                 CenterCrop(self.output_size),
                 HorizontalFlip(do_flip),
             ]
-            transform = Compose(layers)
+            tail_depth = [
+                Rotate(angle),
+                Resize(s, interpolation=self.depth_resize_interpolation),
+                CenterCrop(self.output_size),
+                HorizontalFlip(do_flip),
+            ]
+            transform_rgb = Compose(layers_rgb + tail_rgb)
+            transform_depth = Compose(layers_depth + tail_depth)
         else:
             # 验证集，或训练时 --no-geometric-aug：只缩放 + 中心裁剪。
-            transform = Compose([
+            transform_rgb = Compose([
                 Resize(240.0 / 480,
                        interpolation=self.resize_interpolation),
                 CenterCrop(self.output_size),
             ])
+            transform_depth = Compose([
+                Resize(240.0 / 480,
+                       interpolation=self.depth_resize_interpolation),
+                CenterCrop(self.output_size),
+            ])
 
-        rgb = transform(rgb)
-        depth = transform(depth)
+        rgb = transform_rgb(rgb)
+        depth = transform_depth(depth)
         return rgb, depth
 
     # ------------------------------------------------------------------

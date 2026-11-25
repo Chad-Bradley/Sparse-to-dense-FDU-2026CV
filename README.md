@@ -11,7 +11,8 @@ Sparse-to-Dense（NYU Depth V2）复现与实验代码。本仓库在基线上�
 全部实验选项（基线、损失、增强、上采样、无效点、结构改进）的汇总见
 [EXPERIMENT_OPTIONS.md](EXPERIMENT_OPTIONS.md)；
 结构改进的详细说明见 [NETWORK_ABLATIONS.md](NETWORK_ABLATIONS.md)，
-TASK2 的说明见 [TASK2.md](TASK2.md)。
+TASK2 的说明见 [TASK2.md](TASK2.md)；
+实验报告的结构、表格模板和协议对比建议见 [REPORT_GUIDE.md](REPORT_GUIDE.md)。
 
 > 说明：旧文档中引用的 `DESIGN.md`、`FORMULAS.md` 不包含在本仓库里；
 > 指标口径见下文与 `s2d/metrics.py` 的 docstring。
@@ -24,6 +25,7 @@ s2d_baseline/
 ├── EXPERIMENT_OPTIONS.md     基线、损失、增强、上采样与结构选项汇总
 ├── NETWORK_ABLATIONS.md      网络结构改进、分阶段训练、八组消融
 ├── TASK2.md                  TASK2 上采样 / 无效点消融说明
+├── REPORT_GUIDE.md           实验报告结构、表格模板与协议对比建议
 ├── requirements.txt          Python 依赖（torch 需按平台单独安装）
 ├── train.sh                  训练启动脚本（conda + GPU + 日志）
 ├── s2d/
@@ -169,7 +171,8 @@ bash train.sh --invalid-mode sparse --learned-upsample --depth-noise-std 0.05
 | `--no-geometric-aug` | 关闭 | 关掉缩放/旋转/翻转/平移等几何增广 |
 | `--geo-resize-height` | `250` | 训练第一次 Resize 的参考高度；Lua 用 240 |
 | `--geo-rotate-deg` | `5` | 最大旋转角度；Lua 用 2.5 |
-| `--resize-interpolation` | `nearest` | `nearest` / `bilinear` / `bicubic`；Lua 用 `bicubic` |
+| `--resize-interpolation` | `nearest` | RGB 的 `nearest` / `bilinear` / `bicubic`；Lua 用 `bicubic` |
+| `--depth-resize-interpolation` | `nearest` | 深度的插值方式；建议保持 `nearest`，避免插出虚假深度 |
 
 ### 模型（TASK2 消融）
 

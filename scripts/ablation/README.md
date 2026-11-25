@@ -152,9 +152,9 @@ scripts/ablation/
 
 | 脚本 | run 名 | 点数 |
 |---|---|---|
-| `paper20.sh` | `ab_paper20` | 20 |
-| `paper50.sh` | `ab_paper50` | 50 |
-| `paper200.sh` | `ab_paper200` | 200 |
+| `paper20.sh` | `ab_paper_lua20` | 20 |
+| `paper50.sh` | `ab_paper_lua50` | 50 |
+| `paper200.sh` | `ab_paper_lua200` | 200 |
 
 三组共同的 Lua 对齐参数：
 
@@ -166,8 +166,15 @@ scripts/ablation/
 --lighting-std 0.1                # Lua 用 AlexNet PCA Lighting
 --geo-resize-height 240           # Lua 训练缩放 240*s
 --geo-rotate-deg 2.5              # Lua 有效旋转约 ±2.5°
---resize-interpolation bicubic    # Lua RGB/深度 bicubic
---clip-grad-norm 0                # 原版没有梯度裁剪
+--resize-interpolation bicubic    # RGB 用 Lua 的 bicubic
+                                  # 深度保持 nearest，避免 ringing 出虚假深度
+```
+
+原版没有梯度裁剪；这三个脚本默认继承 `_common.sh` 的 `CLIP_GRAD_NORM=1.0`，
+避免早期发散。要严格复现原版（不裁剪）：
+
+```bash
+CLIP_GRAD_NORM=0 SEED=0 bash scripts/ablation/06_sampling/paper200.sh
 ```
 
 基线仍然是严格 500 点（`ab_base`），不受影响。
@@ -175,6 +182,26 @@ scripts/ablation/
 注意 `lua_probabilistic` 的 `p = N/(H*W)`，和 `probabilistic` 的
 `p = N/n_valid` 不同：同样写 200，Lua 实际只选中约 140 个有效点。
 若想改成严格 20/50/200 点，把 `--sparsifier lua_probabilistic` 换成 `uniform`。
+
+### parity（不参与主消融矩阵）
+
+`parity/pytorch200.sh` 用于和 PyTorch 原版仓库做“实现正确性”对照，
+配置等价于原版命令：
+
+```text
+resnet50 + upproj + rgbd + 200 点 Bernoulli（p=N/n_valid）
++ 仅 /255、no-Lighting + MSE
++ 20 epoch / batch 16 / lr 0.01 ×0.1 / wd 1e-4
++ 250·s、±5°、nearest + 无梯度裁剪
+```
+
+运行：
+
+```bash
+SEED=0 bash scripts/ablation/parity/pytorch200.sh
+```
+
+它不在 `0*/*.sh` 的完整消融循环里，避免污染主实验矩阵。
 
 ## 课程作业建议：不用全跑
 

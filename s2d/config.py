@@ -61,7 +61,8 @@ class Config:
     # 几何增广参数：第一次 Resize 的参考高度 / 最大旋转角度 / 插值方式
     geo_resize_height: float = 250.0
     geo_rotate_deg: float = 5.0
-    resize_interpolation: str = "nearest"  # nearest | bilinear | bicubic
+    resize_interpolation: str = "nearest"  # RGB: nearest | bilinear | bicubic
+    depth_resize_interpolation: str = "nearest"  # 深度默认必须 nearest
 
     # --- 模型（阶段 A 一律用上游仓库设置，不做改进）---
     arch: str = "resnet50"
@@ -133,6 +134,9 @@ class Config:
         if self.resize_interpolation not in ("nearest", "bilinear", "bicubic"):
             raise ValueError(
                 "resize_interpolation must be nearest/bilinear/bicubic")
+        if self.depth_resize_interpolation not in ("nearest", "bilinear", "bicubic"):
+            raise ValueError(
+                "depth_resize_interpolation must be nearest/bilinear/bicubic")
         if self.geo_resize_height <= 0 or self.geo_rotate_deg < 0:
             raise ValueError("invalid geo_resize_height/geo_rotate_deg")
         if self.val_sampling_seed < 0:

@@ -31,6 +31,7 @@ GROUP_LABELS = {
     "network": "网络结构",
     "paper_protocol": "论文协议",
     "sampling": "采样",
+    "parity": "实现对照",
     "other": "其他",
 }
 
