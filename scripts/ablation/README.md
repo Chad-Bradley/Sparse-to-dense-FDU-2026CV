@@ -52,14 +52,20 @@ scripts/ablation/
 │   ├── multiscale_unet_skips.sh
 │   ├── refiner.sh
 │   └── continued_control.sh
-└── 06_sampling/
-    ├── paper20.sh
-    ├── paper50.sh
-    └── paper200.sh
+├── 06_sampling/
+│   ├── paper20.sh
+│   ├── paper50.sh
+│   └── paper200.sh
+└── 07_final/
+    ├── A_B_none_sparse.sh
+    ├── A_C_none_skip.sh
+    ├── B_C_aug_sparse_skip.sh
+    ├── A_B_C_none_sparse_skip.sh
+    └── A_B_C_none_sentinel_skip.sh
 ```
 
-每个 seed 共 31 个 run：基线 1 + 损失 6 + 增强 9 + 上采样 4 + 无效点 3
-+ 结构 5 + 论文协议 3。
+每个 seed 共 36 个 run：基线 1 + 损失 6 + 增强 9 + 上采样 4 + 无效点 3
++ 结构 5 + 论文协议 3 + 最终组合 5（含 sentinel 变体 1 个）。
 
 ## 每个脚本做什么
 
@@ -110,7 +116,7 @@ scripts/ablation/
 | `lighting.sh` | `ab_aug_lighting` | `--lighting-std 0.1` | 在基线之上加入 AlexNet PCA 光照 |
 | `depth_noise.sh` | `ab_aug_depth_noise` | `--depth-noise-std 0.05` | 给稀疏深度点加高斯噪声 |
 | `sparsifier_dynamic.sh` | `ab_aug_spars_dynamic` | `--sparsifier dynamic_uniform` | 每张图随机 100–1000 个点 |
-| `sparsifier_grid.sh` | `ab_aug_spars_grid` | `--sparsifier grid` | 每 10 像素取一个点 |
+| `sparsifier_grid.sh` | `ab_aug_spars_grid` | `--sparsifier grid` | 每 10 像素取一个点；忽略 `num_samples`，有效点约 500 但随图变化 |
 | `no_normalize.sh` | `ab_aug_no_norm` | `--no-rgb-normalize` | 预处理消融：关闭 ImageNet 归一化 |
 
 ### 03_upsampling
@@ -183,6 +189,45 @@ CLIP_GRAD_NORM=0 SEED=0 bash scripts/ablation/06_sampling/paper200.sh
 `p = N/n_valid` 不同：同样写 200，Lua 实际只选中约 140 个有效点。
 若想改成严格 20/50/200 点，把 `--sparsifier lua_probabilistic` 换成 `uniform`。
 
+### 07_final：最终组合矩阵
+
+用 2×2×2 全因子补齐三个因素：
+
+- **A**：关闭几何增广和 ColorJitter（`--no-geometric-aug --color-jitter 0`）
+- **B**：无效点用 `--invalid-mode sparse`
+- **C**：开启 `--unet-skips`
+
+| cell | 增强 | 无效点 | skips | run | 状态 |
+|---|---|---|---|---|---|
+| baseline | baseline aug | zero | off | `ab_base_sd0` | 已有 |
+| A | none | zero | off | `ab_aug_none_sd0` | 已有 |
+| B | baseline aug | sparse | off | `ab_inv_sparse_sd0` | 已有 |
+| C | baseline aug | zero | on | `ab_struct_skip_sd0` | 已有 |
+| A+B | none | sparse | off | `ab_final_none_sparse` | `A_B_none_sparse.sh` |
+| A+C | none | zero | on | `ab_final_none_skip` | `A_C_none_skip.sh` |
+| B+C | baseline aug | sparse | on | `ab_final_aug_sparse_skip` | `B_C_aug_sparse_skip.sh` |
+| A+B+C | none | sparse | on | `ab_final_none_sparse_skip` | `A_B_C_none_sparse_skip.sh` |
+
+运行缺失的 4 个 cell：
+
+```bash
+SEED=0 bash scripts/ablation/07_final/A_B_none_sparse.sh
+SEED=0 bash scripts/ablation/07_final/A_C_none_skip.sh
+SEED=0 bash scripts/ablation/07_final/B_C_aug_sparse_skip.sh
+SEED=0 bash scripts/ablation/07_final/A_B_C_none_sparse_skip.sh
+
+# 可选：A+B+C 的 sentinel 变体（不在 2×2×2 矩阵内）
+SEED=0 bash scripts/ablation/07_final/A_B_C_none_sentinel_skip.sh
+```
+
+注意：
+
+- 已有的 4 个 cell 来自不同 commit，严格矩阵最好也在同一版本下重跑；
+- `multiscale` 不放进这个 2×2×2；它单独和与 skips 组合都没有明显收益，
+  最多在 A+B+C 上额外加 `--multiscale aspp` 做一次验证；
+- sentinel 变体是额外对照：`ab_final_none_sentinel_skip`，配置为
+  A + sentinel + C；先跑 sparse 版，再决定是否跑它。
+
 ### parity（不参与主消融矩阵）
 
 `parity/pytorch200.sh` 用于和 PyTorch 原版仓库做“实现正确性”对照，
@@ -205,7 +250,7 @@ SEED=0 bash scripts/ablation/parity/pytorch200.sh
 
 ## 课程作业建议：不用全跑
 
-完整矩阵是 31 个配置 × N 个 seed（3 seed 共 93 个 run），课程大作业一般不需要。
+完整矩阵是 36 个配置 × N 个 seed（3 seed 共 108 个 run），课程大作业一般不需要。
 **评分看的是每个结论是否有对照，而不是开关数量**；没有对应结论的配置就不用跑。
 
 ### 判断标准

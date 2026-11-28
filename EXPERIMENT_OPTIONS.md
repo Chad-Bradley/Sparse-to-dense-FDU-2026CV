@@ -141,7 +141,7 @@ loss += mean(relu(1e-6 - pred))       # 仅在有效像素上
 | `probabilistic` | 每个有效像素以 `p = N / n_valid` 独立采样（实际点数在 `N` 附近波动） |
 | `lua_probabilistic` | 每个像素以 `p = N / (H·W)` 独立采样（Lua 原版；实际有效点约 0.7N） |
 | `dynamic_uniform` | 每张图随机 `k ∈ [100, 1000)`，再按有效像素数截断 |
-| `grid` | 每隔 10 像素取一个点 |
+| `grid` | 每隔 10 像素取一个点；忽略 `num_samples`，228×304 时约 713 个网格位置、有效点约 500 且随图变化 |
 
 > 原论文使用 20 / 50 / 200 三组稀疏点数，采样方式为 Bernoulli；Lua 原版用
 > `p=m/(H·W)`（本仓库的 `lua_probabilistic`），实际有效点约 0.7m；

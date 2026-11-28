@@ -347,7 +347,7 @@ python -m scripts.debug_sample --split val --index 0 --modality rgbd --num-sampl
 按消融部分分目录，**每个实验一个 bash 文件**，共用 `_common.sh` 里的基线。
 覆盖损失、数据增强、上采样、无效点、网络结构、论文采样协议六组，基线统一为
 ResNet50 + upproj + RGBD + 500 点 + ImageNet 归一化 + no-Lighting + MSE。
-每个 seed 共 31 个 run（含 3 个论文协议实验：20/50/200 点）。
+每个 seed 共 36 个 run（含 3 个论文协议实验、4 个最终组合 cell 和 1 个 sentinel 变体）。
 
 ```bash
 conda activate s2d

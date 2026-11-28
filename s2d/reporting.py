@@ -16,6 +16,7 @@ GROUP_PREFIXES = (
     ("ab_up_", "upsampling"),
     ("ab_inv_", "invalid_points"),
     ("ab_struct_", "network"),
+    ("ab_final_", "final_combo"),
     ("ab_paper", "paper_protocol"),
     ("ab_samp_", "sampling"),
     ("ab_parity_", "parity"),
@@ -23,8 +24,8 @@ GROUP_PREFIXES = (
 
 GROUP_ORDER = [
     "baseline", "loss", "augmentation", "upsampling",
-    "invalid_points", "network", "paper_protocol", "sampling",
-    "parity", "other",
+    "invalid_points", "network", "final_combo",
+    "paper_protocol", "sampling", "parity", "other",
 ]
 
 METRIC_COLUMNS = [
