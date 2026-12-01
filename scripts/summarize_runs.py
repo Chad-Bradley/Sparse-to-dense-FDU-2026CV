@@ -30,6 +30,7 @@ GROUP_LABELS = {
     "invalid_points": "无效点处理",
     "network": "网络结构",
     "final_combo": "最终组合",
+    "edge": "边界微调",
     "sensitivity": "参数敏感性",
     "paper_protocol": "论文协议",
     "sampling": "采样",
@@ -83,6 +84,9 @@ def setting_summary(cfg: dict) -> str:
             cfg.get("geo_resize_height"), cfg.get("geo_rotate_deg")))
     if cfg.get("batch_size", 8) != 8 or cfg.get("epochs", 15) != 15:
         parts.append("b{}/e{}".format(cfg.get("batch_size"), cfg.get("epochs")))
+    if cfg.get("loss_edge_weight") or cfg.get("loss_gradient_weight"):
+        parts.append("edge-e{}/g{}".format(
+            cfg.get("loss_edge_weight"), cfg.get("loss_gradient_weight")))
     return " ".join(parts)
 
 

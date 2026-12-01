@@ -427,6 +427,34 @@ done
 只想跑部分组时，直接把循环里的 `0*` 换成对应目录，例如
 `scripts/ablation/01_loss/*.sh`。
 
+## 08_boundary：E2 边界损失微调
+
+E2 不是从头训练，而是从最终方案 checkpoint 低 lr 微调：
+
+```bash
+SEED=0 bash scripts/ablation/08_boundary/control.sh
+SEED=0 bash scripts/ablation/08_boundary/edge.sh
+SEED=0 bash scripts/ablation/08_boundary/gradient.sh
+SEED=0 bash scripts/ablation/08_boundary/edge_gradient.sh
+```
+
+默认 `EPOCHS=3`、`LR=1e-4`；可用环境变量覆盖：
+
+```bash
+SEED=0 EPOCHS=3 LR=1e-4 EDGE_WEIGHT=2.0 GRAD_WEIGHT=0.1 \
+  bash scripts/ablation/08_boundary/edge_gradient.sh
+```
+
+输出目录：
+
+```text
+runs/ablations/ab_edge_ft_*/
+```
+
+每个 epoch 同时记录 image / boundary / flat 指标；`best.pth.tar` 按 image RMSE，
+`best_boundary.pth.tar` 按 boundary RMSE。E2 的验收要和控制组
+`ab_edge_ft_control_sd0` 比，而不是和原始最终方案比。
+
 ## 环境变量
 
 | 变量 | 默认 | 说明 |

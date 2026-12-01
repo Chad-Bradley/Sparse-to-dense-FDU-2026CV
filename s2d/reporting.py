@@ -17,6 +17,7 @@ GROUP_PREFIXES = (
     ("ab_inv_", "invalid_points"),
     ("ab_struct_", "network"),
     ("ab_final_", "final_combo"),
+    ("ab_edge_", "edge"),
     ("ab_sens_", "sensitivity"),
     ("ab_paper", "paper_protocol"),
     ("ab_samp_", "sampling"),
@@ -25,7 +26,7 @@ GROUP_PREFIXES = (
 
 GROUP_ORDER = [
     "baseline", "loss", "augmentation", "upsampling",
-    "invalid_points", "network", "final_combo", "sensitivity",
+    "invalid_points", "network", "final_combo", "edge", "sensitivity",
     "paper_protocol", "sampling", "parity", "other",
 ]
 
@@ -44,6 +45,7 @@ CONFIG_FIELDS = [
     "lighting_std", "rgb_normalize", "geo_resize_height", "geo_rotate_deg",
     "resize_interpolation", "depth_resize_interpolation", "batch_size", "epochs", "lr",
     "lr_step", "lr_gamma", "nesterov", "weight_decay", "clip_grad_norm",
+    "loss_edge_weight", "loss_gradient_weight", "loss_edge_threshold",
     "seed", "val_sampling_seed",
 ]
 

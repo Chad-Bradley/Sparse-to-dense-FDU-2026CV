@@ -82,6 +82,60 @@ class MaskedGradientLoss(nn.Module):
         
         return loss_dx + loss_dy
 
+def _sobel_magnitude(target):
+    """GT 深度梯度幅值，torch 版；与 analysis.py 的 cv2.Sobel 对齐。"""
+    kx = torch.tensor(
+        [[-1.0, 0.0, 1.0],
+         [-2.0, 0.0, 2.0],
+         [-1.0, 0.0, 1.0]],
+        dtype=target.dtype, device=target.device,
+    ).view(1, 1, 3, 3)
+    ky = torch.tensor(
+        [[-1.0, -2.0, -1.0],
+         [0.0, 0.0, 0.0],
+         [1.0, 2.0, 1.0]],
+        dtype=target.dtype, device=target.device,
+    ).view(1, 1, 3, 3)
+    # target: B×1×H×W；padding=1 保持尺寸
+    gx = F.conv2d(target, kx, padding=1)
+    gy = F.conv2d(target, ky, padding=1)
+    return torch.sqrt(gx * gx + gy * gy + EPS)
+
+
+class MaskedBoundaryLoss(nn.Module):
+    """边界加权 MSE + 梯度辅助项。
+
+    edge = (target > 0) & (Sobel(target) >= edge_threshold)
+    w    = 1 + edge_weight * edge
+    L    = Σ w·(pred-target)² / Σ w + gradient_weight·L_gradient
+    """
+
+    def __init__(self, edge_weight=1.0, gradient_weight=0.1,
+                 edge_threshold=0.5):
+        super().__init__()
+        self.edge_weight = float(edge_weight)
+        self.gradient_weight = float(gradient_weight)
+        self.edge_threshold = float(edge_threshold)
+        self.gradient = MaskedGradientLoss()
+
+    def forward(self, pred, target):
+        assert pred.shape == target.shape
+        mask = target > 0
+        if not mask.any():
+            return pred.sum() * 0.0
+
+        score = _sobel_magnitude(target)
+        edge = mask & (score >= self.edge_threshold)
+        weight = torch.ones_like(target) + self.edge_weight * edge.to(target.dtype)
+        diff = (pred - target) ** 2
+        weighted = (weight * diff)[mask].sum() / weight[mask].sum()
+
+        loss = weighted
+        if self.gradient_weight > 0:
+            loss = loss + self.gradient_weight * self.gradient(pred, target)
+        return loss
+
+
 class MaskedNormalLoss(nn.Module):
     """法向损失：约束表面的朝向"""
     def forward(self, pred, target):

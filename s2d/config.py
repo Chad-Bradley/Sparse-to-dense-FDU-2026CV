@@ -97,6 +97,10 @@ class Config:
     # 梯度裁剪的全局范数上限；0 = 关闭。用于稳定 sparse 前端等新模块。
     clip_grad_norm: float = 0.0
     criterion: str = "l1"
+    # E2 边界微调：L = 边界加权 MSE + loss_gradient_weight * GradientLoss
+    loss_edge_weight: float = 0.0
+    loss_gradient_weight: float = 0.0
+    loss_edge_threshold: float = 0.5
     # 指标聚合口径：
     #   image = 每张图先算 RMSE 再平均（原版 Lua / PyTorch 仓库，验证 batch=1）
     #   pixel = 所有有效像素累计后开方（常见论文口径）
@@ -131,6 +135,10 @@ class Config:
             raise ValueError("Learning rates must be positive")
         if self.clip_grad_norm < 0:
             raise ValueError("clip_grad_norm must be nonnegative")
+        if self.loss_edge_weight < 0 or self.loss_gradient_weight < 0:
+            raise ValueError("loss edge/gradient weights must be nonnegative")
+        if self.loss_edge_threshold < 0:
+            raise ValueError("loss_edge_threshold must be nonnegative")
         if self.resize_interpolation not in ("nearest", "bilinear", "bicubic"):
             raise ValueError(
                 "resize_interpolation must be nearest/bilinear/bicubic")

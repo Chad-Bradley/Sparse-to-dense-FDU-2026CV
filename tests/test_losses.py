@@ -6,8 +6,9 @@ import unittest
 
 import torch
 
-from s2d.losses import (MaskedL1Loss, MaskedLogLoss, MaskedMSELoss,
-                        MaskedScaleInvariantLoss, build_criterion)
+from s2d.losses import (MaskedBoundaryLoss, MaskedL1Loss, MaskedLogLoss,
+                        MaskedMSELoss, MaskedScaleInvariantLoss,
+                        build_criterion)
 
 
 class TestMaskedLosses(unittest.TestCase):
@@ -66,6 +67,42 @@ class TestMaskedLosses(unittest.TestCase):
         self.assertEqual(float(loss), 0.0)
         loss.backward()          # 不应抛 "does not require grad"
         self.assertIsNotNone(pred.grad)
+        self.assertTrue(torch.all(pred.grad == 0))
+
+    def test_boundary_loss_reduces_to_mse_without_weights(self):
+        target = torch.ones(1, 1, 4, 4)
+        target[:, :, :, 2:] = 3.0
+        pred = target + 0.5
+        expected = MaskedMSELoss()(pred, target)
+        got = MaskedBoundaryLoss(edge_weight=0.0, gradient_weight=0.0)(pred, target)
+        self.assertAlmostEqual(float(got), float(expected), places=6)
+
+    def test_boundary_loss_upweights_edges(self):
+        target = torch.ones(1, 1, 4, 4)
+        target[:, :, :, 2:] = 3.0
+        pred = target.clone()
+        # 边界列误差 2，平坦列误差 1；边界加权后 loss 应更大
+        pred[:, :, :, 2:] += 2.0
+        pred[:, :, :, :2] += 1.0
+        base = MaskedBoundaryLoss(edge_weight=0.0, gradient_weight=0.0)(pred, target)
+        weighted = MaskedBoundaryLoss(edge_weight=2.0, gradient_weight=0.0)(pred, target)
+        self.assertGreater(float(weighted), float(base))
+
+    def test_boundary_loss_gradient_term_is_optional(self):
+        target = torch.ones(1, 1, 4, 4)
+        target[:, :, :, 2:] = 3.0
+        pred = target.clone()
+        pred[:, :, :, 1] = 2.0
+        no_grad = MaskedBoundaryLoss(edge_weight=0.0, gradient_weight=0.0)(pred, target)
+        with_grad = MaskedBoundaryLoss(edge_weight=0.0, gradient_weight=0.1)(pred, target)
+        self.assertGreater(float(with_grad), float(no_grad))
+
+    def test_boundary_loss_all_invalid_is_safe(self):
+        target = torch.zeros(1, 1, 4, 4)
+        pred = torch.ones(1, 1, 4, 4, requires_grad=True)
+        loss = MaskedBoundaryLoss()(pred, target)
+        self.assertEqual(float(loss), 0.0)
+        loss.backward()
         self.assertTrue(torch.all(pred.grad == 0))
 
     def test_build_criterion(self):

@@ -141,7 +141,7 @@ python -m scripts.analyze \
 |---|---|---|---|---|---|---|
 | E0 | P0 | 边界量化 | 用 `analyze.py` 统计边界/平坦 RMSE | 确认问题 | 无 | **已完成** |
 | E1 | P0 | RGB guided filter | 后处理，不重训 | 快速改善边缘 | 可能产生 halo/飞点 | **已完成，未通过** |
-| E2 | P1 | 边界加权 + 梯度辅助损失 | MSE + λ_g·Gradient + λ_e·EdgeWeighted | 边界更锐利 | 权重过大会伤全局 | 待做 |
+| E2 | P1 | 边界加权 + 梯度辅助损失 | MSE + λ_g·Gradient + λ_e·EdgeWeighted | 边界更锐利 | 权重过大会伤全局 | 代码已实现，待运行 |
 | E3 | P1 | 边缘感知上采样 | 替换最后 bilinear 或加 edge-aware head | 输出更锐利 | 可能全局变差 | 待做 |
 | E4 | P2 | Edge-gated SkipFusion | RGB 边缘 gate 控制 skip 融合 | 边界特征更强 | 结构改动较大 | 待做 |
 | E5 | P2 | 轻量 CSPN/guided refiner | coarse depth + RGB 边界精炼 | 边界传播更好 | 额外参数/训练 | 待做 |
@@ -293,20 +293,76 @@ threshold=0.5；baseline 与 E0 完全一致。
 另外，baseline 在 threshold=0.5 的边界像素里有 **61.6%** 的绝对误差 > 0.1m，
 边界问题比全局 RMSE 看起来严重得多。
 
-### E2：边界加权 + 梯度辅助损失
+### E2：边界加权 + 梯度辅助损失（代码已实现，待运行）
 
-建议形式：
+损失：
 
 ```text
-L = L_MSE + λ_g · L_gradient + λ_e · L_edge_weighted
+score = Sobel(GT)
+edge  = (GT > 0) & (score >= 0.5)
+
+w = 1 + λ_e · 1[edge]
+L = Σ w·(pred-GT)² / Σ w + λ_g · |∇pred - ∇GT|₁
 ```
 
-- `L_gradient`：预测梯度与 GT 梯度；
-- `L_edge_weighted`：按 `|∇GT|` 给 MSE 加权；
-- λ 从小开始（例如 0.05–0.2），只微调 3–5 epoch。
+- `λ_e`：边界像素额外权重；
+- `λ_g`：梯度辅助项权重；
+- 除以 `Σw` 保持 loss 量级，避免 λ_e 同时改变学习率效果；
+- 只微调 3–5 epoch，从 `ab_sens_lr02_sd1/best.pth.tar` 出发，lr=1e-4。
+
+第一轮四个 run：
+
+```bash
+SEED=0 bash scripts/ablation/08_boundary/control.sh
+SEED=0 bash scripts/ablation/08_boundary/edge.sh
+SEED=0 bash scripts/ablation/08_boundary/gradient.sh
+SEED=0 bash scripts/ablation/08_boundary/edge_gradient.sh
+```
+
+对应：
+
+| 脚本 | λ_e | λ_g | run |
+|---|---:|---:|---|
+| `control.sh` | 0 | 0 | `ab_edge_ft_control_sd0` |
+| `edge.sh` | 1.0 | 0 | `ab_edge_ft_e1_g0_sd0` |
+| `gradient.sh` | 0 | 0.1 | `ab_edge_ft_e0_g0.1_sd0` |
+| `edge_gradient.sh` | 1.0 | 0.1 | `ab_edge_ft_e1_g0.1_sd0` |
+
+可用环境变量覆盖：
+
+```bash
+SEED=0 EPOCHS=3 LR=1e-4 EDGE_WEIGHT=2.0 GRAD_WEIGHT=0.1 \
+  bash scripts/ablation/08_boundary/edge_gradient.sh
+```
+
+输出：
+
+```text
+runs/ablations/ab_edge_ft_*/
+├── config.json
+├── boundary_loss.json
+├── run_info.json
+├── metrics.csv
+├── summary.json
+├── last.pth.tar
+├── best.pth.tar           # 按 image RMSE
+└── best_boundary.pth.tar  # 按 boundary RMSE
+```
+
+`metrics.csv` 每个 epoch 同时记录：
+
+```text
+train_loss / train_rmse / train_absrel
+val_rmse / val_absrel / val_mae / val_lg10 / val_delta1/2/3
+boundary_rmse / boundary_absrel / boundary_mae
+flat_rmse / boundary_ratio / boundary_outlier_rate
+```
 
 **为什么**：之前 `gradient` / `normal` 单独作为 criterion 会塌缩（RMSE 2.95、δ1≈0），
 但它们作为辅助项可以补充边界监督；MSE 仍负责绝对深度。
+
+**验收**：相对 `control`，boundary RMSE 下降 ≥5%，image RMSE 退化 ≤0.002，
+flat RMSE 不退化超过 5%，outlier rate 不变差；通过后再补 seed 1/2。
 
 **风险**：λ 过大会让平坦区域变差；必须看全局 RMSE。
 
@@ -426,7 +482,11 @@ L = L_MSE + λ_g · L_gradient + λ_e · L_edge_weighted
 - E1 最好组 r=4/eps=1e-4：boundary RMSE 0.4239→0.4170（−1.6%），
   image RMSE 0.1331→0.1353（+0.0021），flat +6.5%，outlier 未改善；
   不满足验收标准，**E1 拒绝**；
-- 下一步：进入 E2（边界加权 / 梯度辅助损失微调）。
+- E2 代码已实现：`MaskedBoundaryLoss` + `scripts/finetune_boundary.py`
+  + `scripts/ablation/08_boundary/{control,edge,gradient,edge_gradient}.sh`；
+  每个 epoch 记录 boundary/flat/outlier，支持 `best_boundary.pth.tar`；
+- 下一步：跑 E2 的 control / edge / gradient / edge+gradient 四组，
+  先 seed 0、3 epoch、lr=1e-4。
 
 ### 2026-11-30
 
