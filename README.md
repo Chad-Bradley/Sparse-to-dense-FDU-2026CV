@@ -12,7 +12,8 @@ Sparse-to-Dense（NYU Depth V2）复现与实验代码。本仓库在基线上�
 [EXPERIMENT_OPTIONS.md](EXPERIMENT_OPTIONS.md)；
 结构改进的详细说明见 [NETWORK_ABLATIONS.md](NETWORK_ABLATIONS.md)，
 TASK2 的说明见 [TASK2.md](TASK2.md)；
-实验报告的结构、表格模板和协议对比建议见 [REPORT_GUIDE.md](REPORT_GUIDE.md)。
+实验报告的结构、表格模板和协议对比建议见 [REPORT_GUIDE.md](REPORT_GUIDE.md)；
+按当前结果整理的完整报告大纲见 [EXPERIMENT_REPORT_OUTLINE.md](EXPERIMENT_REPORT_OUTLINE.md)。
 
 > 说明：旧文档中引用的 `DESIGN.md`、`FORMULAS.md` 不包含在本仓库里；
 > 指标口径见下文与 `s2d/metrics.py` 的 docstring。
@@ -26,6 +27,7 @@ s2d_baseline/
 ├── NETWORK_ABLATIONS.md      网络结构改进、分阶段训练、八组消融
 ├── TASK2.md                  TASK2 上采样 / 无效点消融说明
 ├── REPORT_GUIDE.md           实验报告结构、表格模板与协议对比建议
+├── EXPERIMENT_REPORT_OUTLINE.md  按当前结果整理的实验报告大纲
 ├── requirements.txt          Python 依赖（torch 需按平台单独安装）
 ├── train.sh                  训练启动脚本（conda + GPU + 日志）
 ├── s2d/

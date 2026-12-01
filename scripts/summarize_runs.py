@@ -30,6 +30,7 @@ GROUP_LABELS = {
     "invalid_points": "无效点处理",
     "network": "网络结构",
     "final_combo": "最终组合",
+    "sensitivity": "参数敏感性",
     "paper_protocol": "论文协议",
     "sampling": "采样",
     "parity": "实现对照",

@@ -61,7 +61,12 @@ scripts/ablation/
     ├── A_C_none_skip.sh
     ├── B_C_aug_sparse_skip.sh
     ├── A_B_C_none_sparse_skip.sh
-    └── A_B_C_none_sentinel_skip.sh
+    ├── A_B_C_none_sentinel_skip.sh
+    └── sensitivity/
+        ├── lr005.sh
+        ├── lr02.sh
+        ├── batch16.sh
+        └── epochs20.sh
 ```
 
 每个 seed 共 36 个 run：基线 1 + 损失 6 + 增强 9 + 上采样 4 + 无效点 3
@@ -227,6 +232,36 @@ SEED=0 bash scripts/ablation/07_final/A_B_C_none_sentinel_skip.sh
   最多在 A+B+C 上额外加 `--multiscale aspp` 做一次验证；
 - sentinel 变体是额外对照：`ab_final_none_sentinel_skip`，配置为
   A + sentinel + C；先跑 sparse 版，再决定是否跑它。
+
+### 07_final/sensitivity：最终方案的超参数敏感性
+
+不参与主矩阵，只围绕 A+B+C 最终方案做单因素扫描。默认 **seed 1**，
+可用 `SEED=0/2` 覆盖。
+
+| 脚本 | run 名 | 扫描 |
+|---|---|---|
+| `sensitivity/lr005.sh` | `ab_sens_lr005` | `--lr 0.005` |
+| `sensitivity/lr02.sh` | `ab_sens_lr02` | `--lr 0.02` |
+| `sensitivity/batch16.sh` | `ab_sens_batch16` | `--batch-size 16` |
+| `sensitivity/epochs20.sh` | `ab_sens_epochs20` | `--epochs 20` |
+
+当前最终值是 `lr=0.01 / batch=8 / epochs=15`，因此这四个脚本分别只改一个维度，
+其余全部继承 A+B+C：
+
+```text
+none + sparse + skips + 500 点 + MSE + clip 1.0
+```
+
+运行：
+
+```bash
+bash scripts/ablation/07_final/sensitivity/lr005.sh
+bash scripts/ablation/07_final/sensitivity/lr02.sh
+bash scripts/ablation/07_final/sensitivity/batch16.sh
+bash scripts/ablation/07_final/sensitivity/epochs20.sh
+```
+
+`summarize_runs.py` 会把这些 run 归到“参数敏感性”组。
 
 ### parity（不参与主消融矩阵）
 
