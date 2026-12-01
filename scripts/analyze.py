@@ -32,11 +32,13 @@ from s2d.analysis import (
     local_variance,
     rgb_to_gray,
     summarize_bins,
+    threshold_metrics,
 )
 from s2d.config import Config
 from s2d.data.dataset import NYUDataset
 from s2d.data.transforms import IMAGENET_MEAN, IMAGENET_STD
 from s2d.models.factory import build_model
+from s2d.utils import save_json
 
 IN_CHANNELS = {"rgb": 3, "d": 1, "rgbd": 4}
 
@@ -50,7 +52,11 @@ def parse_args():
                    help="默认 <checkpoint 目录>/analysis/<split>/<checkpoint名>")
     p.add_argument("--bins", type=int, default=4)
     p.add_argument("--stride", type=int, default=8,
-                   help="每 N 个有效像素取 1 个，控制内存；1 = 全量")
+                   help="每 N 个有效像素取 1 个，控制分桶分析内存；1 = 全量")
+    p.add_argument("--boundary-threshold", type=float, default=0.05,
+                   help="GT Sobel 梯度阈值；默认 0.05，>= 该值算边界")
+    p.add_argument("--boundary-thresholds", default="0.01,0.02,0.05,0.1,0.2",
+                   help="逗号分隔的阈值扫描；默认值会自动包含 --boundary-threshold")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     return p.parse_args()
@@ -66,12 +72,98 @@ def print_table(name, rows):
                       r["rmse"], r["absrel"]))
 
 
-def save_csv(path, rows):
+def save_csv(path, rows, fieldnames=None):
+    fieldnames = fieldnames or ["bin", "lo", "hi", "n", "rmse", "absrel"]
     with open(path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(
-            f, fieldnames=["bin", "lo", "hi", "n", "rmse", "absrel"])
+        writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def parse_thresholds(text, required):
+    values = []
+    for part in str(text).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        values.append(float(part))
+    values.append(float(required))
+    return sorted(set(values))
+
+
+def _finite(values):
+    return [v for v in values if np.isfinite(v)]
+
+
+def pooled_threshold_row(stats, threshold):
+    """把逐图 threshold_metrics 汇总成 pooled 指标。"""
+    n_valid = sum(s["n_valid"] for s in stats)
+    n_boundary = sum(s["n_boundary"] for s in stats)
+    n_flat = sum(s["n_flat"] for s in stats)
+
+    def _pooled(key, n_key):
+        n = sum(s[n_key] for s in stats)
+        if n == 0:
+            return float("nan")
+        if key.endswith("_rmse"):
+            # 由每图 RMSE 还原平方误差和
+            total = sum(
+                (s[key] ** 2) * s[n_key]
+                for s in stats if np.isfinite(s[key])
+            )
+            return float(np.sqrt(total / n))
+        if key.endswith("_absrel") or key.endswith("_mae"):
+            total = sum(
+                s[key] * s[n_key]
+                for s in stats if np.isfinite(s[key])
+            )
+            return float(total / n)
+        raise ValueError("unknown metric: {}".format(key))
+
+    boundary_rmse = [s["boundary_rmse"] for s in stats]
+    flat_rmse = [s["flat_rmse"] for s in stats]
+    boundary_rmse = _finite(boundary_rmse)
+    flat_rmse = _finite(flat_rmse)
+
+    row = {
+        "threshold": float(threshold),
+        "n_valid": n_valid,
+        "n_boundary": n_boundary,
+        "n_flat": n_flat,
+        "boundary_ratio": (
+            float(n_boundary) / n_valid if n_valid else float("nan")),
+        "global_rmse": _pooled("global_rmse", "n_valid"),
+        "global_absrel": _pooled("global_absrel", "n_valid"),
+        "global_mae": _pooled("global_mae", "n_valid"),
+        "boundary_rmse": _pooled("boundary_rmse", "n_boundary"),
+        "boundary_absrel": _pooled("boundary_absrel", "n_boundary"),
+        "boundary_mae": _pooled("boundary_mae", "n_boundary"),
+        "flat_rmse": _pooled("flat_rmse", "n_flat"),
+        "flat_absrel": _pooled("flat_absrel", "n_flat"),
+        "flat_mae": _pooled("flat_mae", "n_flat"),
+        "image_boundary_rmse_mean": (
+            float(np.mean(boundary_rmse)) if boundary_rmse else float("nan")),
+        "image_boundary_rmse_std": (
+            float(np.std(boundary_rmse, ddof=1))
+            if len(boundary_rmse) > 1 else float("nan")),
+        "image_flat_rmse_mean": (
+            float(np.mean(flat_rmse)) if flat_rmse else float("nan")),
+        "image_flat_rmse_std": (
+            float(np.std(flat_rmse, ddof=1))
+            if len(flat_rmse) > 1 else float("nan")),
+    }
+    return row
+
+
+def print_threshold_table(rows):
+    print("\n[boundary threshold sweep]")
+    print("  {:>8s}  {:>9s}  {:>10s}  {:>10s}  {:>10s}  {:>10s}".format(
+        "thr", "b_ratio", "b_rmse", "f_rmse", "b_absrel", "f_absrel"))
+    for r in rows:
+        print("  {:>8.4f}  {:>9.4f}  {:>10.4f}  {:>10.4f}  {:>10.4f}  {:>10.4f}"
+              .format(r["threshold"], r["boundary_ratio"],
+                      r["boundary_rmse"], r["flat_rmse"],
+                      r["boundary_absrel"], r["flat_absrel"]))
 
 
 def main():
@@ -109,11 +201,15 @@ def main():
     print("   {} 张 {} 图 | bins={} stride={}".format(
         len(dataset), args.split, args.bins, args.stride))
 
+    thresholds = parse_thresholds(args.boundary_thresholds,
+                                  args.boundary_threshold)
+    per_image = {t: [] for t in thresholds}
+
     boundary_scores, texture_scores = [], []
     sq_errs, abs_rel_errs = [], []
 
     with torch.no_grad():
-        for inp, tgt in loader:
+        for image_idx, (inp, tgt) in enumerate(loader):
             inp = inp.to(device, non_blocking=True)
             pred = model(inp)
             pred = pred[0, 0].cpu().numpy()
@@ -127,7 +223,14 @@ def main():
             diff = pred - gt
             sq_errs.append((diff[mask] ** 2)[::args.stride])
             abs_rel_errs.append((np.abs(diff[mask]) / gt[mask])[::args.stride])
-            boundary_scores.append(gradient_magnitude(gt)[mask][::args.stride])
+            score = gradient_magnitude(gt)
+            boundary_scores.append(score[mask][::args.stride])
+
+            # 逐图、逐阈值统计边界/平坦区域；不抽样边界像素。
+            for threshold in thresholds:
+                stats = threshold_metrics(pred, gt, score, threshold)
+                stats["image"] = image_idx
+                per_image[threshold].append(stats)
 
             if cfg.modality != "d":
                 rgb = inp[0, :3].permute(1, 2, 0).cpu().numpy()
@@ -155,6 +258,60 @@ def main():
         save_csv(out_dir / "texture.csv", rows)
     else:
         print("\n[texture] 跳过：modality=d 时没有 RGB，无法计算纹理")
+
+    # 固定阈值：边界 vs 平坦区域的像素级指标
+    threshold_rows = [
+        pooled_threshold_row(per_image[t], t) for t in thresholds
+    ]
+    threshold_fields = [
+        "threshold", "n_valid", "n_boundary", "n_flat", "boundary_ratio",
+        "global_rmse", "global_absrel", "global_mae",
+        "boundary_rmse", "boundary_absrel", "boundary_mae",
+        "flat_rmse", "flat_absrel", "flat_mae",
+        "image_boundary_rmse_mean", "image_boundary_rmse_std",
+        "image_flat_rmse_mean", "image_flat_rmse_std",
+    ]
+    print_threshold_table(threshold_rows)
+    save_csv(out_dir / "boundary_thresholds.csv", threshold_rows,
+             fieldnames=threshold_fields)
+
+    default_stats = per_image[args.boundary_threshold]
+    per_image_fields = [
+        "image", "threshold", "n_valid", "n_boundary", "n_flat",
+        "boundary_ratio", "global_rmse", "global_absrel", "global_mae",
+        "boundary_rmse", "boundary_absrel", "boundary_mae",
+        "flat_rmse", "flat_absrel", "flat_mae",
+    ]
+    save_csv(out_dir / "boundary_per_image.csv", default_stats,
+             fieldnames=per_image_fields)
+
+    default_row = next(
+        r for r in threshold_rows
+        if r["threshold"] == float(args.boundary_threshold))
+    summary = {
+        "boundary_threshold": float(args.boundary_threshold),
+        "thresholds": [float(t) for t in thresholds],
+        "pooled": default_row,
+        "per_image_csv": str(out_dir / "boundary_per_image.csv"),
+    }
+    save_json(summary, out_dir / "boundary_summary.json")
+
+    print("\n=> 默认 boundary threshold = {:.4f}（GT Sobel 梯度）".format(
+        args.boundary_threshold))
+    print("   边界像素 {} / 有效像素 {}（{:.2f}%）".format(
+        int(default_row["n_boundary"]), int(default_row["n_valid"]),
+        100.0 * default_row["boundary_ratio"]))
+    print("   global   RMSE {:.4f}  AbsRel {:.4f}".format(
+        default_row["global_rmse"], default_row["global_absrel"]))
+    print("   boundary RMSE {:.4f}  AbsRel {:.4f}".format(
+        default_row["boundary_rmse"], default_row["boundary_absrel"]))
+    print("   flat     RMSE {:.4f}  AbsRel {:.4f}".format(
+        default_row["flat_rmse"], default_row["flat_absrel"]))
+    print("   boundary/flat RMSE = {:.2f}x".format(
+        default_row["boundary_rmse"] / default_row["flat_rmse"]))
+    print("   per-image boundary RMSE: {:.4f} ± {:.4f}".format(
+        default_row["image_boundary_rmse_mean"],
+        default_row["image_boundary_rmse_std"]))
 
     print("\n=> 结果写入 {}".format(out_dir))
 

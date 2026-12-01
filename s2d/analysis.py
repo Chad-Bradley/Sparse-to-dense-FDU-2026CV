@@ -126,3 +126,63 @@ def stratified_metrics(pred, target, score, bins=4):
     sq = diff ** 2
     abs_rel = np.abs(diff) / target[mask]
     return summarize_bins(score[mask], sq, abs_rel, bins=bins)
+
+
+def threshold_metrics(pred, target, score, threshold):
+    """按固定 GT 梯度阈值统计边界 / 平坦区域指标。
+
+    边界定义：``valid & (score >= threshold)``，其余有效像素为平坦区域。
+    score 通常使用 ``gradient_magnitude(target)``；threshold 单位与 score 相同
+    （Sobel 深度梯度，米/像素量级）。
+
+    返回字典，包含像素数和 RMSE / AbsRel / MAE；没有边界或平坦像素时，
+    对应指标为 NaN，方便调用方直接写 CSV。
+    """
+    pred = np.asarray(pred, dtype=np.float64)
+    target = np.asarray(target, dtype=np.float64)
+    score = np.asarray(score, dtype=np.float64)
+    if pred.shape != target.shape or pred.shape != score.shape:
+        raise ValueError("pred / target / score 形状必须一致")
+
+    valid = target > 0
+    boundary = valid & (score >= float(threshold))
+    flat = valid & ~boundary
+
+    def _stats(mask):
+        n = int(mask.sum())
+        if n == 0:
+            return {
+                "n": 0,
+                "rmse": float("nan"),
+                "absrel": float("nan"),
+                "mae": float("nan"),
+            }
+        diff = pred[mask] - target[mask]
+        return {
+            "n": n,
+            "rmse": float(np.sqrt(np.mean(diff * diff))),
+            "absrel": float(np.mean(np.abs(diff) / target[mask])),
+            "mae": float(np.mean(np.abs(diff))),
+        }
+
+    global_stats = _stats(valid)
+    boundary_stats = _stats(boundary)
+    flat_stats = _stats(flat)
+    n_valid = global_stats["n"]
+    return {
+        "threshold": float(threshold),
+        "n_valid": n_valid,
+        "n_boundary": boundary_stats["n"],
+        "n_flat": flat_stats["n"],
+        "boundary_ratio": (
+            float(boundary_stats["n"]) / n_valid if n_valid else float("nan")),
+        "global_rmse": global_stats["rmse"],
+        "global_absrel": global_stats["absrel"],
+        "global_mae": global_stats["mae"],
+        "boundary_rmse": boundary_stats["rmse"],
+        "boundary_absrel": boundary_stats["absrel"],
+        "boundary_mae": boundary_stats["mae"],
+        "flat_rmse": flat_stats["rmse"],
+        "flat_absrel": flat_stats["absrel"],
+        "flat_mae": flat_stats["mae"],
+    }

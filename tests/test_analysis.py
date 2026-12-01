@@ -13,6 +13,7 @@ from s2d.analysis import (
     rgb_to_gray,
     stratified_metrics,
     summarize_bins,
+    threshold_metrics,
 )
 
 
@@ -84,6 +85,53 @@ class TestBinning(unittest.TestCase):
         rows, _ = stratified_metrics(pred, target, score, bins=2)
         # 16 个像素里有 1 个无效
         self.assertEqual(sum(r["n"] for r in rows), 15)
+
+
+class TestThresholdMetrics(unittest.TestCase):
+    def test_all_flat_when_score_below_threshold(self):
+        target = np.ones((4, 4), dtype=np.float32)
+        pred = target + 0.5
+        score = np.zeros((4, 4), dtype=np.float32)
+        out = threshold_metrics(pred, target, score, threshold=0.05)
+        self.assertEqual(out["n_valid"], 16)
+        self.assertEqual(out["n_boundary"], 0)
+        self.assertEqual(out["n_flat"], 16)
+        self.assertAlmostEqual(out["boundary_ratio"], 0.0)
+        self.assertTrue(np.isnan(out["boundary_rmse"]))
+        self.assertAlmostEqual(out["flat_rmse"], 0.5, places=6)
+
+    def test_all_boundary_when_score_above_threshold(self):
+        target = np.ones((4, 4), dtype=np.float32)
+        pred = target + 0.5
+        score = np.ones((4, 4), dtype=np.float32)
+        out = threshold_metrics(pred, target, score, threshold=0.5)
+        self.assertEqual(out["n_boundary"], 16)
+        self.assertEqual(out["n_flat"], 0)
+        self.assertAlmostEqual(out["boundary_rmse"], 0.5, places=6)
+        self.assertTrue(np.isnan(out["flat_rmse"]))
+
+    def test_ignores_invalid_target(self):
+        target = np.ones((4, 4), dtype=np.float32)
+        target[0, 0] = 0.0
+        pred = target + 0.5
+        score = np.zeros((4, 4), dtype=np.float32)
+        out = threshold_metrics(pred, target, score, threshold=0.05)
+        self.assertEqual(out["n_valid"], 15)
+        self.assertEqual(out["n_flat"], 15)
+
+    def test_boundary_and_flat_are_split_by_threshold(self):
+        target = np.ones((2, 2), dtype=np.float32)
+        pred = target.copy()
+        pred[0, 0] += 1.0                 # 边界像素误差 1
+        pred[0, 1] += 2.0                 # 边界像素误差 2
+        score = np.zeros((2, 2), dtype=np.float32)
+        score[0, 0] = 0.1
+        score[0, 1] = 0.1
+        out = threshold_metrics(pred, target, score, threshold=0.05)
+        self.assertEqual(out["n_boundary"], 2)
+        self.assertEqual(out["n_flat"], 2)
+        self.assertAlmostEqual(out["boundary_rmse"], np.sqrt(2.5), places=6)
+        self.assertAlmostEqual(out["flat_rmse"], 0.0, places=6)
 
 
 if __name__ == "__main__":
