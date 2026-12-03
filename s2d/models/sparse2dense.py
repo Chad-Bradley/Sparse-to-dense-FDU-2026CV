@@ -19,6 +19,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from s2d.models.decoder import choose_decoder
+from s2d.models.edge_head import EdgeAwareResidualHead
 from s2d.models.encoder import ResNetEncoder, weights_init
 from s2d.models.enhancements import MultiScaleContext, SkipFusion, CSPNLite
 from s2d.models.invalid_points import InvalidPointAdapter
@@ -43,12 +44,15 @@ class SparseToDense(nn.Module):
                  conv1_init="random", bottleneck_kernel=1,
                  learned_upsample=False, invalid_mode="zero", invalid_value=-1.0,
                  multiscale="none", unet_skips=False, refiner="none",
-                 prop_kernel=3, prop_steps=3, preserve_sparse=True):
+                 prop_kernel=3, prop_steps=3, preserve_sparse=True,
+                 edge_residual=False, edge_residual_hidden=16):
         super().__init__()
         if multiscale not in ("none", "aspp") or refiner not in ("none", "cspn-lite"):
             raise ValueError("Unknown multiscale/refiner option")
         if unet_skips and decoder != "upproj":
             raise ValueError("U-Net skips currently require decoder=upproj")
+        if edge_residual and in_channels == 1:
+            raise ValueError("edge_residual requires RGB (rgb or rgbd)")
         self.in_channels = in_channels
         self._backbone_frozen = False
         self.output_size = tuple(output_size)
@@ -111,6 +115,10 @@ class SparseToDense(nn.Module):
         if self.refiner is not None:
             self.refiner.reset_affinity()
 
+        # E3a：zero-init full-resolution residual head；初始输出等于 coarse。
+        self.edge_head = (EdgeAwareResidualHead(edge_residual_hidden)
+                          if edge_residual else None)
+
     def set_backbone_frozen(self, frozen):
         if frozen and self.refiner is None:
             raise ValueError("Cannot freeze backbone without a refiner")
@@ -152,12 +160,15 @@ class SparseToDense(nn.Module):
                 x, size=self.output_size, mode="bilinear", align_corners=True))
         else:
             coarse = self.bilinear(self.conv3(x))
+        if self.edge_head is not None:
+            coarse = self.edge_head(inp[:, :3], coarse)
         sparse = inp[:, 3:4] if self.in_channels == 4 else (inp if self.in_channels == 1 else None)
         refined = self.refiner(coarse, x, sparse) if self.refiner is not None else coarse
         return {"coarse": coarse, "refined": refined}
 
     def forward(self, x):
-        if self.context is not None or self.skip_fusions is not None or self.refiner is not None:
+        if (self.context is not None or self.skip_fusions is not None
+                or self.refiner is not None or self.edge_head is not None):
             # forward_outputs 内部先做 input_adapter，这里不要重复调用。
             return self.forward_outputs(x)["refined"]
         x = self.input_adapter(x)

@@ -141,8 +141,8 @@ python -m scripts.analyze \
 |---|---|---|---|---|---|---|
 | E0 | P0 | 边界量化 | 用 `analyze.py` 统计边界/平坦 RMSE | 确认问题 | 无 | **已完成** |
 | E1 | P0 | RGB guided filter | 后处理，不重训 | 快速改善边缘 | 可能产生 halo/飞点 | **已完成，未通过** |
-| E2 | P1 | 边界加权 + 梯度辅助损失 | MSE + λ_g·Gradient + λ_e·EdgeWeighted | 边界更锐利 | 权重过大会伤全局 | 代码已实现，待运行 |
-| E3 | P1 | 边缘感知上采样 | 替换最后 bilinear 或加 edge-aware head | 输出更锐利 | 可能全局变差 | 待做 |
+| E2 | P1 | 边界加权 + 梯度辅助损失 | MSE + λ_g·Gradient + λ_e·EdgeWeighted | 边界更锐利 | 权重过大会伤全局 | **已完成，未通过** |
+| E3 | P1 | 边缘感知上采样 | 替换最后 bilinear 或加 edge-aware head | 输出更锐利 | 可能全局变差 | E3a 代码已实现，待运行 |
 | E4 | P2 | Edge-gated SkipFusion | RGB 边缘 gate 控制 skip 融合 | 边界特征更强 | 结构改动较大 | 待做 |
 | E5 | P2 | 轻量 CSPN/guided refiner | coarse depth + RGB 边界精炼 | 边界传播更好 | 额外参数/训练 | 待做 |
 | E6 | P2 | 高分辨率 fine-tune | 256×320 或更高，短时间微调 | 细边界提升 | 显存/时间 | 待做 |
@@ -364,19 +364,114 @@ flat_rmse / boundary_ratio / boundary_outlier_rate
 **验收**：相对 `control`，boundary RMSE 下降 ≥5%，image RMSE 退化 ≤0.002，
 flat RMSE 不退化超过 5%，outlier rate 不变差；通过后再补 seed 1/2。
 
-**风险**：λ 过大会让平坦区域变差；必须看全局 RMSE。
+### E2.1 结果（2026-12-02，四个 run 已完成）
 
-### E3：边缘感知上采样
+参考：原始最终方案 image 0.1331 / boundary 0.4239；control 是
+plain MSE 微调 3 epoch。
 
-三个候选：
+| run | λ_e | λ_g | image RMSE | Δ image | boundary RMSE | Δ boundary | flat RMSE | outlier |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| control | 0 | 0 | **0.1325** | — | **0.4223** | — | **0.1028** | 0.6140 |
+| edge | 1.0 | 0 | 0.1328 | +0.0003 | 0.4208 | −0.36% | 0.1037 | 0.6158 |
+| gradient | 0 | 0.1 | 0.1326 | +0.0001 | 0.4225 | +0.05% | 0.1028 | 0.6150 |
+| edge + gradient | 1.0 | 0.1 | 0.1328 | +0.0003 | 0.4210 | −0.32% | 0.1037 | 0.6167 |
 
-1. 学习式 2× 上采样 + conv；
-2. 用 RGB 边缘 gate 的双边上采样；
-3. 在 128×160 后加一个轻量 edge-aware refinement。
+结论：
 
-**为什么**：现在最后一步是固定 bilinear，模型没有机会在 228×304 修正边缘。  
-之前 `learned_upsample` 全局指标略差（0.1875 vs 0.1833），但可以针对边界重新评估，
-或者只在上采样阶段加边缘分支。
+- **E2 不通过**：最好的 edge 组也只把 boundary RMSE 降 **0.36%**，
+  远低于验收要求的 5%；
+- image RMSE 相对 control 退化约 +0.0003，虽在 0.002 容差内，
+  但换来的边界收益可以忽略；
+- flat RMSE 反而 +0.9%，outlier 也略差；
+- 四个 run 的 best epoch 都是 3（最后一轮），说明 3 epoch 还没完全收敛；
+  但 control 与 edge 的差距只有 0.0003，延长训练不太可能补到 5%；
+- 说明“边界加权 MSE + 小梯度项”在 3 epoch / λ_e=1 下**不足以改变边界**。
+
+如果还要继续 E2，建议只做一个小规模二轮：
+
+```text
+λ_e=2.0，λ_g=0.1，5 epoch；对照 control 5 epoch
+```
+
+但优先级应低于 E3（边缘感知上采样）或 E5（refiner），因为 E1/E2 都表明
+后处理和小损失权重改不动这个边界误差。
+
+### E3a：边缘感知全分辨率残差头（已实现，待运行）
+
+在现有 `coarse → bilinear` 之后加一个 zero-init 残差头：
+
+```text
+D0 = bilinear(conv3(decoder))       # 228×304
+E  = Sobel(gray(RGB))
+R  = Conv([RGB, D0, E])             # 3→16→1
+D  = D0 + R
+```
+
+- 最后一层零初始化，初始输出严格等于 D0，不破坏 0.1331；
+- 只有约几万参数；
+- 输入是 RGB、coarse depth、RGB 边缘；
+- 先训 head 1 epoch，再联合微调 2 epoch。
+
+代码：
+
+```text
+s2d/models/edge_head.py
+s2d/models/sparse2dense.py       # 新增 edge_head 分支
+s2d/config.py                    # edge_residual / edge_residual_hidden
+scripts/finetune_edge.py
+scripts/ablation/09_edge/e3a.sh
+```
+
+运行：
+
+```bash
+export S2D_RUNS=/mnt/sdc18t/dzq/runs
+export CKPT=/root/DZQ/CV/s2d_baseline/runs/ablations/ab_sens_lr02_sd1/best.pth.tar
+
+SEED=0 bash scripts/ablation/09_edge/e3a.sh
+```
+
+默认：
+
+```text
+EPOCHS=3
+HEAD_ONLY_EPOCHS=1
+LR=1e-4
+HIDDEN=16
+```
+
+控制组沿用 E2 的：
+
+```text
+ab_edge_ft_control_sd0
+```
+
+因为 E2 control 也是同样的 3 epoch / lr=1e-4 / plain MSE，只是没有 edge head。
+如果觉得不够严格，可以再跑一次：
+
+```bash
+python -u -m scripts.finetune_edge \
+  --checkpoint "$CKPT" \
+  --out-dir "$S2D_RUNS/ablations" \
+  --no-edge-residual \
+  --epochs 3 --lr 1e-4 --seed 0 \
+  --run-name ab_edge_ft_control_e3_sd0
+```
+
+输出：
+
+```text
+$S2D_RUNS/ablations/ab_edge_head_e3a_sd0/
+├── config.json
+├── metrics.csv
+├── summary.json
+├── best.pth.tar
+├── best_boundary.pth.tar
+└── last.pth.tar
+```
+
+验收和 E2 一样：相对 control，boundary RMSE 降 ≥5%，image 退化 ≤0.002，
+flat/outlier 不变差。
 
 ### E4：Edge-gated SkipFusion
 
@@ -438,7 +533,7 @@ flat RMSE 不退化超过 5%，outlier rate 不变差；通过后再补 seed 1/2
 |---|---|---|---:|---:|---:|---:|---:|---|
 | E0 | `ab_sens_lr02_sd1` | 0.1569 pixel / 0.1331 image | 0.3950（top10%）；0.4239 @0.5 | 0.1002（bottom90%）；0.1034 @0.5 | — | 0.9909 | 边界/平坦 3.9–4.6×，边界误差确认 |
 | E1 | `ab_sens_lr02_sd1`（gf r4/e1e-4） | 0.1353 | 0.4170 | 0.1101 | 0.6192 | 0.9904 | boundary 仅 −1.6%，全局 +0.0021，拒绝 |
-| E2 | 待做 | | | | | | |
+| E2 | `ab_edge_ft_e1.0_g0_sd0`（best edge） | 0.1328 | 0.4208 | 0.1037 | 0.6158 | 0.9909 | boundary 仅 −0.36%，未达 5%，拒绝 |
 | E3 | 待做 | | | | | | |
 | E4 | 待做 | | | | | | |
 | E5 | 待做 | | | | | | |
@@ -485,8 +580,19 @@ flat RMSE 不退化超过 5%，outlier rate 不变差；通过后再补 seed 1/2
 - E2 代码已实现：`MaskedBoundaryLoss` + `scripts/finetune_boundary.py`
   + `scripts/ablation/08_boundary/{control,edge,gradient,edge_gradient}.sh`；
   每个 epoch 记录 boundary/flat/outlier，支持 `best_boundary.pth.tar`；
-- 下一步：跑 E2 的 control / edge / gradient / edge+gradient 四组，
-  先 seed 0、3 epoch、lr=1e-4。
+- E2 四个 run 已完成：
+  control 0.1325 / boundary 0.4223；
+  edge 0.1328 / 0.4208（−0.36%）；
+  gradient 0.1326 / 0.4225（+0.05%）；
+  edge+gradient 0.1328 / 0.4210（−0.32%）；
+- 最好 edge 组 boundary 只降 0.36%，flat +0.9%，outlier 变差；
+  远低于 5% 验收，**E2 拒绝**；
+- 下一步：如果继续边界方向，优先 E3（边缘感知上采样）或 E5（refiner）；
+  E2 的二轮（λ_e=2、5 epoch）优先级较低；
+- E3a 代码已实现：`EdgeAwareResidualHead`（zero-init）+
+  `scripts/finetune_edge.py` + `scripts/ablation/09_edge/e3a.sh`；
+  先用 3 epoch、head-only 1 epoch、lr=1e-4、hidden=16 跑 seed 0；
+- 控制组沿用 `ab_edge_ft_control_sd0`。
 
 ### 2026-11-30
 

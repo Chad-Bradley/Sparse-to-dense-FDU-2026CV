@@ -455,6 +455,15 @@ runs/ablations/ab_edge_ft_*/
 `best_boundary.pth.tar` 按 boundary RMSE。E2 的验收要和控制组
 `ab_edge_ft_control_sd0` 比，而不是和原始最终方案比。
 
+## 09_edge：E3a 边缘残差头
+
+```bash
+SEED=0 bash scripts/ablation/09_edge/e3a.sh
+```
+
+默认从 `ab_sens_lr02_sd1` 出发，3 epoch，head-only 1 epoch，lr=1e-4。
+控制组沿用 `ab_edge_ft_control_sd0`（同样的 3 epoch / lr=1e-4 / plain MSE）。
+
 ## 环境变量
 
 | 变量 | 默认 | 说明 |

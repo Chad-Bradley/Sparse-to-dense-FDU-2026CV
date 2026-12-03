@@ -83,6 +83,9 @@ class Config:
     prop_kernel: int = 3
     prop_steps: int = 3
     preserve_sparse: bool = True
+    # E3a：full-resolution 边缘残差头（zero-init）
+    edge_residual: bool = False
+    edge_residual_hidden: int = 16
 
     # --- 优化 ---
     epochs: int = 15
@@ -127,6 +130,10 @@ class Config:
             raise ValueError("refiner must be none/cspn-lite")
         if self.unet_skips and self.decoder != "upproj":
             raise ValueError("U-Net skips require decoder=upproj")
+        if self.edge_residual and self.modality == "d":
+            raise ValueError("edge_residual requires rgb or rgbd")
+        if self.edge_residual_hidden < 1:
+            raise ValueError("edge_residual_hidden must be positive")
         if self.prop_kernel < 3 or self.prop_kernel % 2 == 0 or self.prop_steps < 1:
             raise ValueError("Propagation needs an odd kernel >= 3 and positive steps")
         if self.refiner_only_epochs < 0 or self.epochs < 1 or self.lr_step < 1:
@@ -175,6 +182,8 @@ class Config:
             multiscale=self.multiscale, unet_skips=self.unet_skips,
             refiner=self.refiner, prop_kernel=self.prop_kernel,
             prop_steps=self.prop_steps, preserve_sparse=self.preserve_sparse,
+            edge_residual=self.edge_residual,
+            edge_residual_hidden=self.edge_residual_hidden,
         )
 
     def to_dict(self) -> dict:

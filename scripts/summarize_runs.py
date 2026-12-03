@@ -87,6 +87,8 @@ def setting_summary(cfg: dict) -> str:
     if cfg.get("loss_edge_weight") or cfg.get("loss_gradient_weight"):
         parts.append("edge-e{}/g{}".format(
             cfg.get("loss_edge_weight"), cfg.get("loss_gradient_weight")))
+    if cfg.get("edge_residual"):
+        parts.append("edge-head")
     return " ".join(parts)
 
 

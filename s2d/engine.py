@@ -22,14 +22,20 @@ def _sync(device):
 
 def train_one_epoch(model, loader, criterion, optimizer, device,
                     epoch, print_freq=50, reduction="image",
-                    clip_grad_norm=0.0):
+                    clip_grad_norm=0.0, model_train_mode=True):
     """训练一个 epoch，返回该 epoch 的指标字典。
 
     注意 loss 的累计方式：按**样本数**加权（loss * batch_size 再除以总样本数）。
     loss 本身已经按有效像素取均值，这里只是跨 batch 汇总。
     指标口径由 reduction 决定（image = 原版按图平均，pixel = 按像素累计）。
+
+    model_train_mode=False 时把模型设为 eval 再反传，用于只训练某个新模块
+    （例如 E3a 的 edge head）而不更新 backbone 的 BN 统计。
     """
-    model.train()
+    if model_train_mode:
+        model.train()
+    else:
+        model.eval()
     acc = MetricAccumulator(reduction)
     total_loss = 0.0
     total_samples = 0

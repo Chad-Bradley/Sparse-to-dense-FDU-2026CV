@@ -1,10 +1,11 @@
-# 全量实验结果汇总（2026-12-01）
+# 全量实验结果汇总（2026-12-01，更新至 2026-12-03）
 
-> 数据来源：`results/`，仅统计 `summary.json` 中 `status=completed` 的 run。  
+> 数据来源：`results/`（当前也同步到 `runs/results/`），仅统计
+> `summary.json` 中 `status=completed` 的 run。  
 > 指标：best checkpoint（按验证集 **image RMSE** 选择）上的 image 口径指标。  
 > `seed 0/1/2` 为真正的不同随机种子；同 seed 重跑不当作 seed。  
-> 当前有效 run：**48 个**；重复/旧协议/failed 见文末“排除记录”。  
-> 标有 **`[Tier1 待补]` / `[Tier2 待补]`** 的配置，是后续要补 seed 1/2 的组。
+> 当前有效 run：**62 个**；重复/旧协议/failed 见文末“排除记录”。  
+> Tier1（2×2×2 的 3 seed）已完成；剩余主要是 Tier2（sentinel seed 1/2）和边界实验。
 
 ---
 
@@ -25,6 +26,10 @@
 - 相对 baseline 0.1872，最终方案降低约 **28.6%**。
 - P3 论文协议 20/50/200：**0.3583 / 0.2870 / 0.2214**，与论文
   0.351 / 0.281 / 0.230 相差 +2.1% / +2.1% / −3.7%。
+- 2×2×2 的 3-seed 结果：A **0.1766 ± 0.0024**、C **0.1677 ± 0.0008**、
+  A+C **0.1563 ± 0.0004**、B+C **0.1511 ± 0.0019**、A+B+C **0.1450 ± 0.0002**。
+- **B（sparse 单因素）和 A+B（none+sparse）不稳定**：seed 1 分别 0.5773 / 0.3558；
+  加入 skips 后（B+C / A+B+C）才稳定。这是矩阵里最重要的交互结论。
 
 ---
 
@@ -71,7 +76,7 @@ MSE 使用 `ab_base_sd0` 作参照。
 
 ---
 
-## 3. 数据增强（单 seed，seed 0）
+## 3. 数据增强（none 为 3 seed，其余 seed 0）
 
 配置：baseline 结构；500 uniform + zero invalid；lr=0.01，batch=8，15 epoch。
 `baseline` 行为 `ab_base_sd0`。
@@ -81,6 +86,9 @@ MSE 使用 `ab_base_sd0` 作参照。
 | `ab_base_sd0` | baseline | 11 | 0.1880 | 0.0414 | 0.1130 | 0.0178 | 0.9821 | 0.9973 | 0.9995 |
 | `ab_aug_no_geometry_sd0` | 关闭几何增广 | 13 | 0.1738 | 0.0368 | 0.0981 | 0.0157 | 0.9834 | 0.9975 | 0.9995 |
 | `ab_aug_none_sd0` | 关闭几何 + ColorJitter | 13 | 0.1739 | 0.0368 | 0.0999 | 0.0158 | 0.9840 | 0.9976 | 0.9996 |
+| `ab_aug_none_sd1` | 关闭几何 + ColorJitter | 14 | 0.1787 | 0.0389 | 0.1048 | 0.0167 | 0.9830 | 0.9975 | 0.9995 |
+| `ab_aug_none_sd2` | 关闭几何 + ColorJitter | 15 | 0.1771 | 0.0378 | 0.1013 | 0.0162 | 0.9831 | 0.9975 | 0.9995 |
+| **none mean ± std** | seed 0/1/2 | — | **0.1766 ± 0.0024** | 0.0378 ± 0.0010 | 0.1020 ± 0.0025 | 0.0162 ± 0.0004 | 0.9834 ± 0.0005 | 0.9975 ± 0.0001 | 0.9995 ± 0.0000 |
 | `ab_aug_no_color_sd0_1` | 关闭 ColorJitter | 13 | 0.1789 | 0.0386 | 0.1010 | 0.0164 | 0.9820 | 0.9973 | 0.9995 |
 | `ab_aug_lighting_sd0` | Lighting 0.1 | 13 | 0.1831 | 0.0409 | 0.1056 | 0.0173 | 0.9807 | 0.9971 | 0.9995 |
 | `ab_aug_translate20_sd0` | 平移 ±20 | 11 | 0.1854 | 0.0410 | 0.1087 | 0.0175 | 0.9811 | 0.9972 | 0.9995 |
@@ -167,11 +175,11 @@ upproj 参照使用同 commit 的 `ab_base_sd0_1`（seed 0 rerun）。
 | cell | 配置 | seed | best epoch | RMSE | AbsRel | MAE | lg10 | δ1 | δ2 | δ3 | 状态 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | baseline | aug + zero + no skips | 0 | 11 | 0.1880 | 0.0414 | 0.1130 | 0.0178 | 0.9821 | 0.9973 | 0.9995 | 3 seed 已完成 |
-| A | none + zero | 0 | 13 | 0.1739 | 0.0368 | 0.0999 | 0.0158 | 0.9840 | 0.9976 | 0.9996 | **[Tier1 待补 seed1/2]** |
-| B | aug + sparse | 0 | 13 | 0.1730 | 0.0362 | 0.0983 | 0.0156 | 0.9842 | 0.9977 | 0.9996 | **[Tier1 待补 seed1/2]** |
-| C | aug + skips | 0 | 8 | 0.1668 | 0.0348 | 0.0926 | 0.0150 | 0.9854 | 0.9977 | 0.9995 | **[Tier1 待补 seed1/2]** |
-| A+B | none + sparse | 0 | 6 | 0.5863 | 0.1729 | 0.4417 | 0.0720 | 0.7495 | 0.9388 | 0.9837 | **[Tier1 待补 seed1/2；异常]** |
-| A+C | none + skips | 0 | 13 | 0.1562 | 0.0316 | 0.0850 | 0.0136 | 0.9876 | 0.9980 | 0.9996 | **[Tier1 待补 seed1/2]** |
+| A | none + zero | 0 | 13 | 0.1739 | 0.0368 | 0.0999 | 0.0158 | 0.9840 | 0.9976 | 0.9996 | 3 seed 已完成 |
+| B | aug + sparse | 0 | 13 | 0.1730 | 0.0362 | 0.0983 | 0.0156 | 0.9842 | 0.9977 | 0.9996 | 3 seed 已完成；seed1 异常 |
+| C | aug + skips | 0 | 8 | 0.1668 | 0.0348 | 0.0926 | 0.0150 | 0.9854 | 0.9977 | 0.9995 | 3 seed 已完成 |
+| A+B | none + sparse | 0 | 6 | 0.5863 | 0.1729 | 0.4417 | 0.0720 | 0.7495 | 0.9388 | 0.9837 | 3 seed 已完成；不稳定 |
+| A+C | none + skips | 0 | 13 | 0.1562 | 0.0316 | 0.0850 | 0.0136 | 0.9876 | 0.9980 | 0.9996 | 3 seed 已完成 |
 | B+C | aug + sparse + skips | 0 | 10 | 0.1496 | 0.0283 | 0.0766 | 0.0121 | 0.9880 | 0.9981 | 0.9996 | 3 seed 已完成 |
 | **A+B+C** | none + sparse + skips | 0 | 10 | **0.1452** | 0.0277 | 0.0746 | 0.0119 | 0.9889 | 0.9983 | 0.9997 | 3 seed 已完成 |
 | A+B'+C | none + sentinel + skips | 0 | 13 | 0.1570 | 0.0317 | 0.0851 | 0.0137 | 0.9872 | 0.9980 | 0.9996 | **[Tier2 待补 seed1/2]** |
@@ -181,8 +189,17 @@ upproj 参照使用同 commit 的 `ab_base_sd0_1`（seed 0 rerun）。
 | cell | seed | RMSE | AbsRel | MAE | lg10 | δ1 | δ2 | δ3 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | baseline | 0/1/2 | **0.1872 ± 0.0008** | 0.0410 ± 0.0003 | 0.1117 ± 0.0012 | 0.0177 ± 0.0001 | 0.9818 ± 0.0003 | 0.9973 ± 0.0001 | 0.9995 ± 0.0000 |
+| A（none + zero） | 0/1/2 | **0.1766 ± 0.0024** | 0.0378 ± 0.0010 | 0.1020 ± 0.0025 | 0.0162 ± 0.0004 | 0.9834 ± 0.0005 | 0.9975 ± 0.0001 | 0.9995 ± 0.0000 |
+| B（aug + sparse） | 0/1/2 | 0.3160 ± 0.2267 | 0.0827 ± 0.0719 | 0.2149 ± 0.1887 | 0.0351 ± 0.0302 | 0.9062 ± 0.1292 | 0.9783 ± 0.0318 | 0.9946 ± 0.0076 |
+| C（aug + skips） | 0/1/2 | **0.1677 ± 0.0008** | 0.0348 ± 0.0001 | 0.0937 ± 0.0010 | 0.0151 ± 0.0000 | 0.9854 ± 0.0001 | 0.9977 ± 0.0000 | 0.9995 ± 0.0000 |
+| A+B（none + sparse） | 0/1/2 | 0.3690 ± 0.2111 | 0.0996 ± 0.0697 | 0.2636 ± 0.1745 | 0.0422 ± 0.0287 | 0.8878 ± 0.1232 | 0.9766 ± 0.0328 | 0.9941 ± 0.0090 |
+| A+C（none + skips） | 0/1/2 | **0.1563 ± 0.0004** | 0.0314 ± 0.0002 | 0.0843 ± 0.0007 | 0.0135 ± 0.0001 | 0.9873 ± 0.0002 | 0.9980 ± 0.0000 | 0.9996 ± 0.0000 |
 | B+C | 0/1/2 | **0.1511 ± 0.0019** | 0.0283 ± 0.0003 | 0.0775 ± 0.0012 | 0.0122 ± 0.0001 | 0.9878 ± 0.0003 | 0.9981 ± 0.0001 | 0.9996 ± 0.0000 |
 | **A+B+C, lr=0.01** | 0/1/2 | **0.1450 ± 0.0002** | 0.0276 ± 0.0001 | 0.0747 ± 0.0003 | 0.0119 ± 0.0000 | 0.9890 ± 0.0001 | 0.9983 ± 0.0000 | 0.9997 ± 0.0000 |
+
+> **B 和 A+B 的 3 seed 不稳定**：B 的 seed 1 是 0.5773，A+B 的 seed 1 是 0.3558；
+> 均值/方差被异常 seed 主导。报告时应同时列三个 seed，或把这两组标为“不稳定，
+> 不作为最终方案依据”。C、A+C、B+C、A+B+C 都很稳定。
 
 ### 7.3 最终方案（lr=0.02，不属于 lr=0.01 矩阵）
 
@@ -226,51 +243,38 @@ upproj 参照使用同 commit 的 `ab_base_sd0_1`（seed 0 rerun）。
 
 ---
 
-## 9. 论文协议 P3（Lua 对齐）
 
-配置：`lua_probabilistic` + Lighting 0.1 + Nesterov + geo 240/2.5° +
-RGB bicubic / depth nearest + lr=0.01 ×0.2/5 epoch + batch=16 + 20 epoch +
-clip=1.0 + seed 0 + zero invalid。
 
-| run | m | 实际有效点（约） | best epoch | RMSE | AbsRel | MAE | lg10 | δ1 | δ2 | δ3 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `ab_paper_lua20_sd0` | 20 | ~14 | 20 | 0.3583 | 0.0872 | 0.2337 | 0.0369 | 0.9181 | 0.9840 | 0.9962 |
-| `ab_paper_lua50_sd0` | 50 | ~35 | 20 | 0.2870 | 0.0663 | 0.1765 | 0.0280 | 0.9508 | 0.9905 | 0.9977 |
-| `ab_paper_lua200_sd0_3` | 200 | ~140 | 20 | 0.2214 | 0.0491 | 0.1297 | 0.0208 | 0.9711 | 0.9951 | 0.9989 |
+## 9. E2 边界微调（seed 0，3 epoch）
 
-与论文对照：
+从 `ab_sens_lr02_sd1` 出发，lr=1e-4，plain MSE 微调 3 epoch 作 control；
+其余组加边界加权 MSE / 梯度辅助项。
 
-| 点数 | 论文 RMSE | P3 RMSE | gap | 论文 REL | P3 REL | 论文 δ1 | P3 δ1 |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 20 | 0.351 | 0.3583 | +2.1% | 0.078 | 0.0872 | 92.8 | 91.81 |
-| 50 | 0.281 | 0.2870 | +2.1% | 0.059 | 0.0663 | 95.5 | 95.08 |
-| 200 | 0.230 | 0.2214 | −3.7% | 0.044 | 0.0491 | 97.1 | 97.11 |
+| run | λ_e | λ_g | image RMSE | boundary RMSE | flat RMSE | outlier | 结论 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| control | 0 | 0 | **0.1325** | **0.4223** | **0.1028** | 0.6140 | 多训 3 epoch 基线 |
+| edge | 1.0 | 0 | 0.1328 | 0.4208 | 0.1037 | 0.6158 | boundary −0.36% |
+| gradient | 0 | 0.1 | 0.1326 | 0.4225 | 0.1028 | 0.6150 | 基本无变化 |
+| edge + gradient | 1.0 | 0.1 | 0.1328 | 0.4210 | 0.1037 | 0.6167 | boundary −0.32% |
 
-备注：
-
-- 论文的 20/50/200 是 Bernoulli 参数 `m`；`p=m/(H×W)`，实际有效点约 0.7m。
-- 三个配置 best epoch 都是 20（最后一轮），还没完全饱和；可选 25/30 epoch。
-- P3 只有 seed 0；如果要误差棒，补 seed 1/2（Tier4，可选）。
-
----
+结论：四个 run 的 best epoch 都是 3（最后一轮）；最好的 edge 组
+boundary 仅降 **0.36%**，flat 反而 +0.9%，outlier 略差。
+未达到“boundary −5%、image 退化 ≤0.002”的验收标准，**E2 拒绝**。
 
 ## 10. 待补实验：Tier1 / Tier2
 
-### 10.1 Tier1：把 2×2×2 矩阵补到 3 seed（10 个 run）
+### 9.1 Tier1：2×2×2 矩阵 3 seed 已完成
 
-> 表中 `SEED=1/2` 表示分别用 `SEED=1` 和 `SEED=2` 各跑一次。
+8 个 cell 都已有 seed 0/1/2；结果见 7.1/7.2。三个 seed 的原始目录已打包到：
 
-| cell | 现有 | 要补 | 命令 |
-|---|---|---|---|
-| A（none + zero） | seed 0 | seed 1/2 | `SEED=1/2 bash scripts/ablation/02_augmentation/none.sh` |
-| B（aug + sparse） | seed 0 | seed 1/2 | `SEED=1/2 bash scripts/ablation/04_invalid_points/sparse.sh` |
-| C（aug + skips） | seed 0 | seed 1/2 | `SEED=1/2 bash scripts/ablation/05_network/unet_skips.sh` |
-| A+B（none + sparse） | seed 0（0.5863 异常） | seed 1/2 | `SEED=1/2 bash scripts/ablation/07_final/A_B_none_sparse.sh` |
-| A+C（none + skips） | seed 0 | seed 1/2 | `SEED=1/2 bash scripts/ablation/07_final/A_C_none_skip.sh` |
+```text
+tier1_none_sparse_skip_seed12_2026-12-03.zip
+```
 
-补完后，8 个 cell 全部是 seed 0/1/2；可以报告主效应、交互效应和 mean±std。
+**不稳定提示**：B（aug+sparse）和 A+B（none+sparse）的 seed 1 分别达到
+0.5773 / 0.3558，均值被异常 seed 主导；C、A+C、B+C、A+B+C 三 seed 稳定。
 
-### 10.2 Tier2：最终方案的 sentinel 对照（2 个 run）
+### 9.2 Tier2：最终方案的 sentinel 对照（2 个 run）
 
 | cell | 现有 | 要补 | 命令 |
 |---|---|---|---|
@@ -278,55 +282,14 @@ clip=1.0 + seed 0 + zero invalid。
 
 用途：确认 sparse 0.1452 vs sentinel 0.1570 不是单 seed 偶然。
 
-### 10.3 可选 Tier3/Tier4
 
-- Tier3：BerHu / L1 各补 seed 1/2（4 run），确认 MSE 优势；
-- Tier4：P3 补 seed 1/2（6 run），或 P3 200 点补 25/30 epoch（2 run）；
-- 边界实验 E0–E7：见 `BOUNDARY_BLUR_NOTES.md`，先单 seed。
 
----
+## 11. 数据截止
 
-## 11. 每组配置备注
-
-| 组别 | 数据/采样 | 模型 | 训练 |
-|---|---|---|---|
-| baseline | 500 uniform，zero invalid | ResNet50 + upproj，无增强结构 | MSE，lr .01，b8，15ep，clip1.0 |
-| loss | 同上 | 同上 | 只换 criterion；其余同上 |
-| augmentation | 500 uniform，zero invalid | 同上 | 只换几何/颜色/Lighting/translate/noise/norm/采样；其余同上 |
-| upsampling | 500 uniform，zero invalid | 只换 decoder：deconv2/deconv3/upconv/upproj/learned | 同上 |
-| invalid_points | 500 uniform | zero/sentinel/mask/sparse adapter | 同上 |
-| network | 500 uniform，zero invalid | multiscale、unet-skips、multiscale+skips、refiner | 同上；refiner 为 3+5 epoch 分阶段，control 5 epoch |
-| final_combo | 500 uniform | A/B/C 组合，MSE | lr .01，b8，15ep，clip1.0 |
-| sensitivity | 500 uniform | A+B+C | 只改 lr / batch / epochs |
-| paper_protocol | lua_probabilistic，m=20/50/200 | ResNet50 + upproj，zero invalid | Lighting .1，Nesterov，geo 240/2.5，RGB bicubic/depth nearest，lr .01 γ.2，b16，20ep，clip1.0 |
-| final（lr=.02） | 500 uniform，sparse invalid | A+B+C | MSE，lr .02，b8，15ep，clip1.0 |
-
-指标定义：
-
-- `image`：每张图先算指标，再对 654 张图平均；
-- `pixel`：所有有效像素累计；本表全部为 image；
-- best checkpoint：验证集 image RMSE 最小的 epoch；
-- mean±std：seed 0/1/2 的样本标准差（`n-1`）。
-
----
-
-## 12. 排除记录（不要用于报告）
-
-| 目录/run | 原因 |
-|---|---|
-| `ab_base_sd0_1` | seed 0 同配置重跑，不是 seed 1 |
-| `ab_base_sd0_2` | seed 0 同配置重跑，不是 seed 2 |
-| `baseline_1` | 与 `ab_base_sd0` 完全重复 |
-| `ab_paper20_sd0` / `ab_paper50_sd0` | Lua 对齐前的旧配置（`probabilistic`、no-Lighting、无 Nesterov），不是 P3 |
-| `ab_paper200_sd0` / `_1` / `_2` | `status=failed`，无 `metrics.csv`；旧 clip=0 配置 |
-| `ab_final_none_sparse_sd0` | 保留在矩阵里作为异常分析；不用于最终方案 |
-
----
-
-## 13. 数据截止
-
-- 日期：**2026-12-01**
-- 当前有效 completed：**48 个 run**
-- 已完成：baseline 3 seed、最终方案 3 seed、B+C 3 seed、A+B+C lr=.01 3 seed、
-  P3 20/50/200、损失/增强/上采样/无效点/网络单 seed、敏感性。
-- 待补：Tier1 10 run、Tier2 2 run、边界实验 E0–E7（见 `BOUNDARY_BLUR_NOTES.md`）。
+- 日期：**2026-12-03**
+- 当前有效 completed：**62 个 run**
+- 已完成：baseline 3 seed；2×2×2 八个 cell 全部 seed 0/1/2；
+  最终方案 3 seed；P3 20/50/200；损失/增强/上采样/无效点/网络单 seed；
+  敏感性；E2 control/edge/gradient/edge_gradient。
+- 待补：Tier2（sentinel 最终方案 seed 1/2）、边界实验 E3a/E5 等
+  （见 `BOUNDARY_BLUR_NOTES.md`）。
