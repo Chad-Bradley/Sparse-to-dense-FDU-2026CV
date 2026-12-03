@@ -142,7 +142,7 @@ python -m scripts.analyze \
 | E0 | P0 | 边界量化 | 用 `analyze.py` 统计边界/平坦 RMSE | 确认问题 | 无 | **已完成** |
 | E1 | P0 | RGB guided filter | 后处理，不重训 | 快速改善边缘 | 可能产生 halo/飞点 | **已完成，未通过** |
 | E2 | P1 | 边界加权 + 梯度辅助损失 | MSE + λ_g·Gradient + λ_e·EdgeWeighted | 边界更锐利 | 权重过大会伤全局 | **已完成，未通过** |
-| E3 | P1 | 边缘感知上采样 | 替换最后 bilinear 或加 edge-aware head | 输出更锐利 | 可能全局变差 | E3a 代码已实现，待运行 |
+| E3 | P1 | 边缘感知上采样 | 替换最后 bilinear 或加 edge-aware head | 输出更锐利 | 可能全局变差 | E3a 完成，未通过 |
 | E4 | P2 | Edge-gated SkipFusion | RGB 边缘 gate 控制 skip 融合 | 边界特征更强 | 结构改动较大 | 待做 |
 | E5 | P2 | 轻量 CSPN/guided refiner | coarse depth + RGB 边界精炼 | 边界传播更好 | 额外参数/训练 | 待做 |
 | E6 | P2 | 高分辨率 fine-tune | 256×320 或更高，短时间微调 | 细边界提升 | 显存/时间 | 待做 |
@@ -473,6 +473,29 @@ $S2D_RUNS/ablations/ab_edge_head_e3a_sd0/
 验收和 E2 一样：相对 control，boundary RMSE 降 ≥5%，image 退化 ≤0.002，
 flat/outlier 不变差。
 
+### E3a.1 结果（2026-12-03，`ab_edge_head_e3a_sd0`）
+
+control 是 E2 的 `ab_edge_ft_control_sd0`（3 epoch plain MSE）。
+
+| run/epoch | image RMSE | Δ image | boundary RMSE | Δ boundary | flat RMSE | outlier |
+|---|---:|---:|---:|---:|---:|---:|
+| control | 0.1325 | — | 0.4223 | — | 0.1028 | 0.6140 |
+| E3a epoch 1（head-only） | **0.1314** | **−0.0011** | **0.4217** | **−0.15%** | **0.1017** | 0.6058 |
+| E3a epoch 2（joint） | 0.1378 | +0.0053 | 0.4270 | +1.1% | 0.1090 | 0.6370 |
+| E3a epoch 3（joint） | 0.1325 | 0.0000 | 0.4218 | −0.12% | 0.1028 | 0.6130 |
+| **E3a head-only 5ep（best ep5）** | **0.1314** | **−0.0011** | **0.4215** | **−0.20%** | **0.1017** | **0.6055** |
+
+结论：
+
+- **head-only 5 epoch 是最好的一组**：image 0.1314，boundary 0.4215，
+  flat 0.1017，outlier 0.6055；
+- 但 boundary 只降 **0.20%**，远低于 5% 验收；
+- 第 1 epoch 已经接近饱和，后面只降 0.05%；联合微调还会变差；
+- E3a 对全局有一点点帮助（image −0.0011），但**没有解决边界问题**；
+- 停止 E3a，不再扫 head-only / joint 组合。
+
+下一步转 **E3b（多一级 decoder 到 256×320）** 或 **E5（refiner）**。
+
 ### E4：Edge-gated SkipFusion
 
 - 用 RGB 梯度或浅层特征生成 edge gate；
@@ -534,7 +557,7 @@ flat/outlier 不变差。
 | E0 | `ab_sens_lr02_sd1` | 0.1569 pixel / 0.1331 image | 0.3950（top10%）；0.4239 @0.5 | 0.1002（bottom90%）；0.1034 @0.5 | — | 0.9909 | 边界/平坦 3.9–4.6×，边界误差确认 |
 | E1 | `ab_sens_lr02_sd1`（gf r4/e1e-4） | 0.1353 | 0.4170 | 0.1101 | 0.6192 | 0.9904 | boundary 仅 −1.6%，全局 +0.0021，拒绝 |
 | E2 | `ab_edge_ft_e1.0_g0_sd0`（best edge） | 0.1328 | 0.4208 | 0.1037 | 0.6158 | 0.9909 | boundary 仅 −0.36%，未达 5%，拒绝 |
-| E3 | 待做 | | | | | | |
+| E3a | `ab_edge_head_e3a_sd0_1`（head-only 5ep） | 0.1314 | 0.4215 | 0.1017 | 0.6055 | 0.9909 | boundary 仅 −0.20%，未达 5%，拒绝 |
 | E4 | 待做 | | | | | | |
 | E5 | 待做 | | | | | | |
 | E6 | 待做 | | | | | | |
@@ -589,10 +612,14 @@ flat/outlier 不变差。
   远低于 5% 验收，**E2 拒绝**；
 - 下一步：如果继续边界方向，优先 E3（边缘感知上采样）或 E5（refiner）；
   E2 的二轮（λ_e=2、5 epoch）优先级较低；
-- E3a 代码已实现：`EdgeAwareResidualHead`（zero-init）+
-  `scripts/finetune_edge.py` + `scripts/ablation/09_edge/e3a.sh`；
-  先用 3 epoch、head-only 1 epoch、lr=1e-4、hidden=16 跑 seed 0；
-- 控制组沿用 `ab_edge_ft_control_sd0`。
+- E3a 代码已实现并跑完 seed 0：`ab_edge_head_e3a_sd0`；
+- E3a 3 epoch：最好的是 epoch 1（head-only），image 0.1314，boundary 0.4217；
+- E3a head-only 5 epoch（`ab_edge_head_e3a_sd0_1`）：image 0.1314，
+  boundary 0.4215（−0.20%），flat 0.1017，outlier 0.6055；
+- 联合微调反而变差；head-only 第 1 epoch 后基本饱和；
+- 结论：E3a 对全局略有帮助（image −0.0011），但**没有解决边界问题**，
+  boundary 只降 0.20%，远低于 5%；
+- 停止 E3a，下一步转 E3b（高分辨率 decoder）或 E5（refiner）。
 
 ### 2026-11-30
 

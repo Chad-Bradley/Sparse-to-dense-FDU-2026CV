@@ -4,7 +4,7 @@
 > `summary.json` 中 `status=completed` 的 run。  
 > 指标：best checkpoint（按验证集 **image RMSE** 选择）上的 image 口径指标。  
 > `seed 0/1/2` 为真正的不同随机种子；同 seed 重跑不当作 seed。  
-> 当前有效 run：**62 个**；重复/旧协议/failed 见文末“排除记录”。  
+> 当前有效 run：**64 个**；重复/旧协议/failed 见文末“排除记录”。  
 > Tier1（2×2×2 的 3 seed）已完成；剩余主要是 Tier2（sentinel seed 1/2）和边界实验。
 
 ---
@@ -261,7 +261,20 @@ upproj 参照使用同 commit 的 `ab_base_sd0_1`（seed 0 rerun）。
 boundary 仅降 **0.36%**，flat 反而 +0.9%，outlier 略差。
 未达到“boundary −5%、image 退化 ≤0.002”的验收标准，**E2 拒绝**。
 
-## 10. 待补实验：Tier1 / Tier2
+## 10. E3a 边缘残差头（seed 0）
+
+从 `ab_sens_lr02_sd1` 出发，zero-init edge residual head。
+
+| run | 训练 | image RMSE | boundary RMSE | flat RMSE | outlier | 结论 |
+|---|---|---|---:|---:|---:|---:|---|
+| control（E2） | plain MSE 3ep | 0.1325 | 0.4223 | 0.1028 | 0.6140 | 多训基线 |
+| `ab_edge_head_e3a_sd0` | head-only 1ep + joint 2ep | 0.1314 | 0.4217 | 0.1017 | 0.6058 | boundary −0.15% |
+| `ab_edge_head_e3a_sd0_1` | head-only 5ep | **0.1314** | **0.4215** | **0.1017** | **0.6055** | boundary −0.20% |
+
+结论：E3a 对全局有约 −0.0011 的帮助，但 boundary 只降 0.20%，
+未达到 5% 验收；联合微调反而变差。**E3a 拒绝**，下一步 E3b/E5。
+
+## 11. 待补实验：Tier1 / Tier2
 
 ### 9.1 Tier1：2×2×2 矩阵 3 seed 已完成
 
@@ -284,12 +297,12 @@ tier1_none_sparse_skip_seed12_2026-12-03.zip
 
 
 
-## 11. 数据截止
+## 12. 数据截止
 
 - 日期：**2026-12-03**
-- 当前有效 completed：**62 个 run**
+- 当前有效 completed：**64 个 run**
 - 已完成：baseline 3 seed；2×2×2 八个 cell 全部 seed 0/1/2；
   最终方案 3 seed；P3 20/50/200；损失/增强/上采样/无效点/网络单 seed；
-  敏感性；E2 control/edge/gradient/edge_gradient。
-- 待补：Tier2（sentinel 最终方案 seed 1/2）、边界实验 E3a/E5 等
+  敏感性；E2 control/edge/gradient/edge_gradient；E3a 3ep/5ep。
+- 待补：Tier2（sentinel 最终方案 seed 1/2）、边界实验 E3b/E5 等
   （见 `BOUNDARY_BLUR_NOTES.md`）。
