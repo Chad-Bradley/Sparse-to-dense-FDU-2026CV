@@ -33,7 +33,7 @@ from s2d.analysis import gradient_magnitude, threshold_metrics
 from s2d.config import Config
 from s2d.data.dataset import NYUDataset
 from s2d.engine import train_one_epoch
-from s2d.losses import MaskedBoundaryLoss
+from s2d.losses import MaskedBoundaryLoss, MaskedRobustBoundaryLoss
 from s2d.metrics import MetricAccumulator
 from s2d.models.factory import build_model
 from s2d.utils import collect_run_info, save_json
@@ -60,6 +60,14 @@ def parse_args():
     p.add_argument("--edge-weight", type=float, default=1.0)
     p.add_argument("--gradient-weight", type=float, default=0.1)
     p.add_argument("--edge-threshold", type=float, default=0.5)
+    p.add_argument("--robust-mode", default="none",
+                   choices=["none", "berhu", "topk"],
+                   help="none=原 E2 边界加权；berhu/topk 走 robust 分支")
+    p.add_argument("--robust-weight", type=float, default=1.0)
+    p.add_argument("--robust-c", type=float, default=0.5,
+                   help="BerHu 的 c（米）")
+    p.add_argument("--robust-topk", type=float, default=0.05,
+                   help="top-k 比例，默认 5%%")
     p.add_argument("--momentum", type=float, default=0.9)
     p.add_argument("--weight-decay", type=float, default=1e-4)
     p.add_argument("--clip-grad-norm", type=float, default=1.0)
@@ -242,8 +250,14 @@ def main():
     cfg.workers = args.workers
     cfg.out_dir = args.out_dir
 
-    name = args.run_name or "ab_edge_ft_e{:g}_g{:g}_sd{}".format(
-        args.edge_weight, args.gradient_weight, args.seed)
+    if args.run_name:
+        name = args.run_name
+    elif args.robust_mode != "none":
+        name = "ab_edge_ft_robust_{}_w{:g}_sd{}".format(
+            args.robust_mode, args.robust_weight, args.seed)
+    else:
+        name = "ab_edge_ft_e{:g}_g{:g}_sd{}".format(
+            args.edge_weight, args.gradient_weight, args.seed)
     run_dir = unique_run_dir(args.out_dir, name)
     cfg.run_name = run_dir.name
     save_json(cfg.to_dict(), run_dir / "config.json")
@@ -251,6 +265,10 @@ def main():
         "edge_weight": args.edge_weight,
         "gradient_weight": args.gradient_weight,
         "edge_threshold": args.edge_threshold,
+        "robust_mode": args.robust_mode,
+        "robust_weight": args.robust_weight,
+        "robust_c": args.robust_c,
+        "robust_topk": args.robust_topk,
         "base_checkpoint": args.checkpoint,
     }
     save_json(loss_cfg, run_dir / "boundary_loss.json")
@@ -277,15 +295,25 @@ def main():
     optimizer = torch.optim.SGD(
         model.parameters(), lr=args.lr, momentum=args.momentum,
         weight_decay=args.weight_decay, nesterov=False)
-    criterion = MaskedBoundaryLoss(
-        edge_weight=args.edge_weight,
-        gradient_weight=args.gradient_weight,
-        edge_threshold=args.edge_threshold)
+    if args.robust_mode == "none":
+        criterion = MaskedBoundaryLoss(
+            edge_weight=args.edge_weight,
+            gradient_weight=args.gradient_weight,
+            edge_threshold=args.edge_threshold)
+    else:
+        criterion = MaskedRobustBoundaryLoss(
+            robust_mode=args.robust_mode,
+            robust_weight=args.robust_weight,
+            edge_threshold=args.edge_threshold,
+            berhu_c=args.robust_c,
+            topk_fraction=args.robust_topk)
 
     print("=> base checkpoint: {}".format(args.checkpoint))
     print("   run: {}".format(run_dir))
-    print("   loss: edge_weight={} gradient_weight={} threshold={}".format(
-        args.edge_weight, args.gradient_weight, args.edge_threshold))
+    print("   loss: edge_weight={} gradient_weight={} threshold={} "
+          "robust={}/{}".format(
+              args.edge_weight, args.gradient_weight, args.edge_threshold,
+              args.robust_mode, args.robust_weight))
     print("   train {} | val {}".format(len(train_loader.dataset),
                                         len(val_loader.dataset)))
 

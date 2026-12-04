@@ -57,6 +57,8 @@ def parse_args():
     p.add_argument("--edge-residual-hidden", type=int, default=16)
     p.add_argument("--no-edge-residual", action="store_true",
                    help="控制组：不建 edge head")
+    p.add_argument("--high-res-head", action="store_true",
+                   help="E3b：decoder 后加一级 UpProj（256×320）")
     p.add_argument("--momentum", type=float, default=0.9)
     p.add_argument("--weight-decay", type=float, default=1e-4)
     p.add_argument("--clip-grad-norm", type=float, default=1.0)
@@ -104,13 +106,16 @@ def main():
     cfg.clip_grad_norm = args.clip_grad_norm
     cfg.workers = args.workers
     cfg.out_dir = args.out_dir
-    cfg.edge_residual = not args.no_edge_residual
+    cfg.edge_residual = bool(not args.no_edge_residual and not args.high_res_head)
     cfg.edge_residual_hidden = args.edge_residual_hidden
+    cfg.high_res_head = bool(args.high_res_head)
 
     name = args.run_name or (
-        "ab_edge_ft_control_e3_sd{}".format(args.seed)
-        if args.no_edge_residual else
-        "ab_edge_head_e3a_sd{}".format(args.seed))
+        "ab_edge_highres_e3b_sd{}".format(args.seed)
+        if args.high_res_head else
+        ("ab_edge_ft_control_e3_sd{}".format(args.seed)
+         if args.no_edge_residual else
+         "ab_edge_head_e3a_sd{}".format(args.seed)))
     run_dir = unique_run_dir(args.out_dir, name)
     cfg.run_name = run_dir.name
     save_json(cfg.to_dict(), run_dir / "config.json")
@@ -128,6 +133,7 @@ def main():
         "epochs_planned": cfg.epochs,
         "edge_residual": cfg.edge_residual,
         "edge_residual_hidden": cfg.edge_residual_hidden,
+        "high_res_head": cfg.high_res_head,
         "head_only_epochs": args.head_only_epochs,
         "best_rmse": None,
         "best_epoch": None,
@@ -141,14 +147,20 @@ def main():
     model = build_model(cfg, pretrained=False).to(device)
 
     missing, unexpected = model.load_state_dict(ckpt["model"], strict=False)
-    bad_missing = [k for k in missing if not k.startswith("edge_head.")]
+    if args.high_res_head:
+        new_prefixes = ("extra_up.", "conv3_hr.")
+    elif not args.no_edge_residual:
+        new_prefixes = ("edge_head.",)
+    else:
+        new_prefixes = ()
+    bad_missing = [
+        k for k in missing
+        if not any(k.startswith(prefix) for prefix in new_prefixes)
+    ]
     if unexpected or bad_missing:
         raise RuntimeError(
             "checkpoint mismatch: unexpected={}, missing={}".format(
                 unexpected, bad_missing))
-    if not args.no_edge_residual and not any(
-            k.startswith("edge_head.") for k in missing):
-        raise RuntimeError("edge head config did not create new keys")
 
     optimizer = torch.optim.SGD(
         model.parameters(), lr=args.lr, momentum=args.momentum,
@@ -157,8 +169,9 @@ def main():
 
     print("=> base checkpoint: {}".format(args.checkpoint))
     print("   run: {}".format(run_dir))
-    print("   edge_residual={} hidden={} head_only_epochs={}".format(
-        cfg.edge_residual, cfg.edge_residual_hidden, args.head_only_epochs))
+    print("   edge_residual={} high_res_head={} hidden={} head_only_epochs={}".format(
+        cfg.edge_residual, cfg.high_res_head,
+        cfg.edge_residual_hidden, args.head_only_epochs))
     print("   train {} | val {}".format(len(train_loader.dataset),
                                         len(val_loader.dataset)))
 
@@ -170,9 +183,15 @@ def main():
 
     try:
         for epoch in range(cfg.epochs):
-            head_only = cfg.edge_residual and epoch < args.head_only_epochs
+            head_only = ((cfg.edge_residual or cfg.high_res_head)
+                         and epoch < args.head_only_epochs)
+            if cfg.high_res_head:
+                new_prefixes = ("extra_up.", "conv3_hr.")
+            else:
+                new_prefixes = ("edge_head.",)
             for name, parameter in model.named_parameters():
-                parameter.requires_grad_(not head_only or name.startswith("edge_head."))
+                parameter.requires_grad_(
+                    not head_only or name.startswith(new_prefixes))
 
             t0 = time.time()
             train_m = train_one_epoch(

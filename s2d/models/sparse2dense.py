@@ -18,7 +18,7 @@ from __future__ import annotations
 import torch.nn as nn
 import torch.nn.functional as F
 
-from s2d.models.decoder import choose_decoder
+from s2d.models.decoder import UpProjModule, choose_decoder
 from s2d.models.edge_head import EdgeAwareResidualHead
 from s2d.models.encoder import ResNetEncoder, weights_init
 from s2d.models.enhancements import MultiScaleContext, SkipFusion, CSPNLite
@@ -45,7 +45,8 @@ class SparseToDense(nn.Module):
                  learned_upsample=False, invalid_mode="zero", invalid_value=-1.0,
                  multiscale="none", unet_skips=False, refiner="none",
                  prop_kernel=3, prop_steps=3, preserve_sparse=True,
-                 edge_residual=False, edge_residual_hidden=16):
+                 edge_residual=False, edge_residual_hidden=16,
+                 high_res_head=False):
         super().__init__()
         if multiscale not in ("none", "aspp") or refiner not in ("none", "cspn-lite"):
             raise ValueError("Unknown multiscale/refiner option")
@@ -53,6 +54,8 @@ class SparseToDense(nn.Module):
             raise ValueError("U-Net skips currently require decoder=upproj")
         if edge_residual and in_channels == 1:
             raise ValueError("edge_residual requires RGB (rgb or rgbd)")
+        if high_res_head and learned_upsample:
+            raise ValueError("high_res_head and learned_upsample are exclusive")
         self.in_channels = in_channels
         self._backbone_frozen = False
         self.output_size = tuple(output_size)
@@ -100,6 +103,18 @@ class SparseToDense(nn.Module):
             )
             self.learned_head.apply(weights_init)
             self.conv3 = None
+
+        # E3b：decoder 输出后再加一级 UpProj，得到 256×320 的细粒度特征。
+        self.high_res_head = bool(high_res_head)
+        self.extra_up = None
+        self.conv3_hr = None
+        if self.high_res_head:
+            base_channels = self.encoder.out_channels // 32
+            self.extra_up = UpProjModule(base_channels)
+            self.conv3_hr = nn.Conv2d(
+                base_channels // 2, 1, kernel_size=3, padding=1, bias=False)
+            self.extra_up.apply(weights_init)
+            self.conv3_hr.apply(weights_init)
 
         self.context = MultiScaleContext(mid_channels) if multiscale == "aspp" else None
         self.skip_fusions = (nn.ModuleList([
@@ -154,7 +169,11 @@ class SparseToDense(nn.Module):
         else:
             for block, fusion, skip in zip(self.decoder.blocks, self.skip_fusions, skips):
                 x = fusion(block(x), skip)
-        if self.learned_upsample:
+        if self.high_res_head:
+            # E3b：64×128×160 → 32×256×320 → 1ch → 228×304
+            x = self.extra_up(x)
+            coarse = self.bilinear(self.conv3_hr(x))
+        elif self.learned_upsample:
             # learned_upsample 时 conv3 为 None，走与 forward 一致的学习上采样头。
             coarse = self.learned_head(F.interpolate(
                 x, size=self.output_size, mode="bilinear", align_corners=True))
@@ -168,7 +187,8 @@ class SparseToDense(nn.Module):
 
     def forward(self, x):
         if (self.context is not None or self.skip_fusions is not None
-                or self.refiner is not None or self.edge_head is not None):
+                or self.refiner is not None or self.edge_head is not None
+                or self.high_res_head):
             # forward_outputs 内部先做 input_adapter，这里不要重复调用。
             return self.forward_outputs(x)["refined"]
         x = self.input_adapter(x)

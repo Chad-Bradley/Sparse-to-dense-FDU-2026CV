@@ -57,6 +57,10 @@ def parse_args():
                    help="GT Sobel 梯度阈值；默认 0.05，>= 该值算边界")
     p.add_argument("--boundary-thresholds", default="0.01,0.02,0.05,0.1,0.2",
                    help="逗号分隔的阈值扫描；默认值会自动包含 --boundary-threshold")
+    p.add_argument("--error-percentiles", default="50,90,95,99,99.9",
+                   help="边界绝对误差分位数")
+    p.add_argument("--error-topk", default="0.001,0.005,0.01,0.05",
+                   help="top-k 误差对平方误差和的贡献比例，逗号分隔")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     return p.parse_args()
@@ -93,6 +97,41 @@ def parse_thresholds(text, required):
 
 def _finite(values):
     return [v for v in values if np.isfinite(v)]
+
+
+def _abs_error_summary(errors, percentiles, topk_fractions):
+    """边界绝对误差的分布 + 尾部贡献。"""
+    err = np.asarray(errors, dtype=np.float64)
+    if err.size == 0:
+        return {"n": 0}
+    sq = err * err
+    total = float(sq.sum())
+    order = np.argsort(sq)[::-1]
+    sorted_sq = sq[order]
+    cum = np.cumsum(sorted_sq)
+    topk = {}
+    for frac in topk_fractions:
+        k = max(1, int(round(err.size * frac)))
+        k = min(k, err.size)
+        topk["top_{:g}pct".format(100.0 * frac)] = (
+            float(cum[k - 1] / total) if total > 0 else float("nan"))
+    q = {}
+    for p in percentiles:
+        q["p{:g}".format(p)] = float(np.percentile(err, p))
+    return {
+        "n": int(err.size),
+        "mean_abs": float(err.mean()),
+        "rmse": float(np.sqrt(np.mean(sq))),
+        "max_abs": float(err.max()),
+        "quantiles_abs": q,
+        "topk_squared_error_share": topk,
+        "fraction_abs_gt": {
+            "0.05m": float(np.mean(err > 0.05)),
+            "0.1m": float(np.mean(err > 0.1)),
+            "0.2m": float(np.mean(err > 0.2)),
+            "0.5m": float(np.mean(err > 0.5)),
+        },
+    }
 
 
 def pooled_threshold_row(stats, threshold):
@@ -203,7 +242,12 @@ def main():
 
     thresholds = parse_thresholds(args.boundary_thresholds,
                                   args.boundary_threshold)
+    percentiles = [float(x.strip()) for x in
+                   str(args.error_percentiles).split(",") if x.strip()]
+    topk = [float(x.strip()) for x in
+            str(args.error_topk).split(",") if x.strip()]
     per_image = {t: [] for t in thresholds}
+    boundary_abs_errors = []
 
     boundary_scores, texture_scores = [], []
     sq_errs, abs_rel_errs = [], []
@@ -225,6 +269,12 @@ def main():
             abs_rel_errs.append((np.abs(diff[mask]) / gt[mask])[::args.stride])
             score = gradient_magnitude(gt)
             boundary_scores.append(score[mask][::args.stride])
+
+            # 默认阈值下的边界绝对误差，用于误差分布 / top-k 尾部分析。
+            default_boundary = mask & (score >= float(args.boundary_threshold))
+            if default_boundary.any():
+                boundary_abs_errors.append(
+                    np.abs(pred[default_boundary] - gt[default_boundary]))
 
             # 逐图、逐阈值统计边界/平坦区域；不抽样边界像素。
             for threshold in thresholds:
@@ -295,6 +345,31 @@ def main():
         "per_image_csv": str(out_dir / "boundary_per_image.csv"),
     }
     save_json(summary, out_dir / "boundary_summary.json")
+
+    error_dist = _abs_error_summary(
+        np.concatenate(boundary_abs_errors) if boundary_abs_errors else [],
+        percentiles, topk)
+    error_dist.update({
+        "boundary_threshold": float(args.boundary_threshold),
+        "percentiles": percentiles,
+        "topk_fractions": topk,
+    })
+    save_json(error_dist, out_dir / "boundary_error_distribution.json")
+
+    print("\n=> 边界绝对误差分布（threshold={:.4f}）".format(
+        args.boundary_threshold))
+    if error_dist.get("n", 0) == 0:
+        print("   没有边界像素")
+    else:
+        print("   n={}  mean={:.4f}  RMSE={:.4f}  max={:.4f}".format(
+            error_dist["n"], error_dist["mean_abs"],
+            error_dist["rmse"], error_dist["max_abs"]))
+        print("   分位数: {}".format(
+            "  ".join("{}={:.4f}".format(k, v)
+                      for k, v in error_dist["quantiles_abs"].items())))
+        print("   top-k 平方误差贡献: {}".format(
+            "  ".join("{}={:.1%}".format(k, v)
+                      for k, v in error_dist["topk_squared_error_share"].items())))
 
     print("\n=> 默认 boundary threshold = {:.4f}（GT Sobel 梯度）".format(
         args.boundary_threshold))

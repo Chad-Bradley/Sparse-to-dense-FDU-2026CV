@@ -7,8 +7,8 @@ import unittest
 import torch
 
 from s2d.losses import (MaskedBoundaryLoss, MaskedL1Loss, MaskedLogLoss,
-                        MaskedMSELoss, MaskedScaleInvariantLoss,
-                        build_criterion)
+                        MaskedMSELoss, MaskedRobustBoundaryLoss,
+                        MaskedScaleInvariantLoss, build_criterion)
 
 
 class TestMaskedLosses(unittest.TestCase):
@@ -101,6 +101,34 @@ class TestMaskedLosses(unittest.TestCase):
         target = torch.zeros(1, 1, 4, 4)
         pred = torch.ones(1, 1, 4, 4, requires_grad=True)
         loss = MaskedBoundaryLoss()(pred, target)
+        self.assertEqual(float(loss), 0.0)
+        loss.backward()
+        self.assertTrue(torch.all(pred.grad == 0))
+
+    def test_robust_boundary_zero_weight_is_mse(self):
+        target = torch.ones(1, 1, 4, 4)
+        target[:, :, :, 2:] = 3.0
+        pred = target + 0.5
+        expected = MaskedMSELoss()(pred, target)
+        got = MaskedRobustBoundaryLoss(
+            robust_mode="berhu", robust_weight=0.0)(pred, target)
+        self.assertAlmostEqual(float(got), float(expected), places=6)
+
+    def test_robust_boundary_modes_are_finite(self):
+        target = torch.ones(1, 1, 4, 4)
+        target[:, :, :, 2:] = 3.0
+        pred = target.clone()
+        pred[:, :, :, 2:] += 2.0
+        for mode in ("berhu", "topk"):
+            loss = MaskedRobustBoundaryLoss(
+                robust_mode=mode, robust_weight=1.0)(pred, target)
+            self.assertTrue(torch.isfinite(loss))
+            loss.backward()
+
+    def test_robust_boundary_all_invalid_is_safe(self):
+        target = torch.zeros(1, 1, 4, 4)
+        pred = torch.ones(1, 1, 4, 4, requires_grad=True)
+        loss = MaskedRobustBoundaryLoss()(pred, target)
         self.assertEqual(float(loss), 0.0)
         loss.backward()
         self.assertTrue(torch.all(pred.grad == 0))

@@ -46,7 +46,7 @@ CONFIG_FIELDS = [
     "resize_interpolation", "depth_resize_interpolation", "batch_size", "epochs", "lr",
     "lr_step", "lr_gamma", "nesterov", "weight_decay", "clip_grad_norm",
     "loss_edge_weight", "loss_gradient_weight", "loss_edge_threshold",
-    "edge_residual", "edge_residual_hidden",
+    "edge_residual", "edge_residual_hidden", "high_res_head",
     "seed", "val_sampling_seed",
 ]
 

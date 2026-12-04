@@ -455,7 +455,9 @@ runs/ablations/ab_edge_ft_*/
 `best_boundary.pth.tar` 按 boundary RMSE。E2 的验收要和控制组
 `ab_edge_ft_control_sd0` 比，而不是和原始最终方案比。
 
-## 09_edge：E3a 边缘残差头
+## 09_edge：E3 边缘结构
+
+### E3a：全分辨率残差头
 
 ```bash
 SEED=0 bash scripts/ablation/09_edge/e3a.sh
@@ -463,6 +465,26 @@ SEED=0 bash scripts/ablation/09_edge/e3a.sh
 
 默认从 `ab_sens_lr02_sd1` 出发，3 epoch，head-only 1 epoch，lr=1e-4。
 控制组沿用 `ab_edge_ft_control_sd0`（同样的 3 epoch / lr=1e-4 / plain MSE）。
+
+### E3b：高分辨率 decoder
+
+```bash
+SEED=0 bash scripts/ablation/09_edge/e3b.sh
+```
+
+在 decoder 后加一级 UpProj，输出 256×320，再 resize 到 228×304；
+3 epoch 全模型低 lr 微调，控制组同样是 `ab_edge_ft_control_sd0`。
+
+## 10_robust：边界尾部 robust loss
+
+```bash
+SEED=0 bash scripts/ablation/10_robust/berhu.sh
+SEED=0 bash scripts/ablation/10_robust/topk.sh
+```
+
+- BerHu：`WEIGHT=0.05`、`C=0.5`；
+- top-k：`WEIGHT=0.01`、`TOPK=0.05`；
+- 控制组用 `ab_edge_ft_control_sd0`。
 
 ## 环境变量
 

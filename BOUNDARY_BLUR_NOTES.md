@@ -142,7 +142,9 @@ python -m scripts.analyze \
 | E0 | P0 | 边界量化 | 用 `analyze.py` 统计边界/平坦 RMSE | 确认问题 | 无 | **已完成** |
 | E1 | P0 | RGB guided filter | 后处理，不重训 | 快速改善边缘 | 可能产生 halo/飞点 | **已完成，未通过** |
 | E2 | P1 | 边界加权 + 梯度辅助损失 | MSE + λ_g·Gradient + λ_e·EdgeWeighted | 边界更锐利 | 权重过大会伤全局 | **已完成，未通过** |
-| E3 | P1 | 边缘感知上采样 | 替换最后 bilinear 或加 edge-aware head | 输出更锐利 | 可能全局变差 | E3a 完成，未通过 |
+| R1 | P1 | robust BerHu boundary | MSE + λ·BerHu(boundary) | 降低尾部影响 | 可能忽略难边界 | **代码已实现，待运行** |
+| R2 | P1 | top-k hard boundary | MSE + λ·top5% boundary MSE | 直接优化尾部 | 可能追 GT 噪声 | **代码已实现，待运行** |
+| E3 | P1 | 边缘感知上采样 | 替换最后 bilinear 或加 edge-aware head | 输出更锐利 | 可能全局变差 | E3a/E3b 3ep 未通过 |
 | E4 | P2 | Edge-gated SkipFusion | RGB 边缘 gate 控制 skip 融合 | 边界特征更强 | 结构改动较大 | 待做 |
 | E5 | P2 | 轻量 CSPN/guided refiner | coarse depth + RGB 边界精炼 | 边界传播更好 | 额外参数/训练 | 待做 |
 | E6 | P2 | 高分辨率 fine-tune | 256×320 或更高，短时间微调 | 细边界提升 | 显存/时间 | 待做 |
@@ -222,6 +224,91 @@ boundary 占比: mean 8.24%, median 6.66%, p90 15.66%
 
 **决策**：E0 完成。报告里同时给“全局 RMSE + 边界 top 10% RMSE”。
 下一步做 E1（guided filter，零训练）和 E2（边界损失微调）。
+
+### E0.2 边界误差分布 / 尾部贡献（已完成）
+
+结果文件：
+
+```text
+runs/results/ab_sens_lr02_sd1/val/best.pth/boundary_error_distribution.json
+```
+
+boundary threshold=0.5，n=3,733,379 个边界像素：
+
+```text
+mean_abs 0.2513
+RMSE     0.4239
+max_abs  7.3709
+
+p50   0.1413
+p90   0.5895
+p95   0.8657
+p99   1.6927
+p99.9 3.1431
+
+top 0.1% 平方误差贡献  8.5%
+top 0.5%              22.5%
+top 1%                32.3%
+top 5%                63.0%
+
+|error| > 0.05m: 79.4%
+|error| > 0.10m: 61.6%
+|error| > 0.20m: 37.8%
+|error| > 0.50m: 12.9%
+```
+
+结论：
+
+- **明显是尾部主导**：top 1% 贡献 32%，top 5% 贡献 63%；
+- p99 已经到 1.69m，max 7.37m，RMSE 被少数极端边界像素拉高；
+- 普通边界加权 MSE 改不动这个尾部，这与 E2 的结果一致；
+- 下一步值得做 **robust boundary loss / top-k hard-example loss**，
+  但要注意极端像素可能本身就是不可学的 GT 噪声，不能只追 RMSE。
+
+建议第一轮：
+
+```text
+R1: MSE(flat+all) + λ_b · BerHu(boundary)
+R2: MSE(all) + λ_b · top-5% boundary MSE
+```
+
+### E0.3 robust boundary loss（代码已实现，待运行）
+
+`MaskedRobustBoundaryLoss` 已加入 `s2d/losses.py`：
+
+- `berhu`：边界像素用 BerHu，`c=0.5m`；
+- `topk`：取每 batch 边界误差最大的 5%，只对这部分算平方损失。
+
+运行：
+
+```bash
+export S2D_RUNS=/root/DZQ/CV/s2d_baseline/runs_big
+export CKPT="$S2D_RUNS/ablations/ab_sens_lr02_sd1/best.pth.tar"
+
+SEED=0 bash scripts/ablation/10_robust/berhu.sh
+SEED=0 bash scripts/ablation/10_robust/topk.sh
+```
+
+默认：
+
+```text
+EPOCHS=3
+LR=1e-4
+BerHu:  WEIGHT=0.05, C=0.5
+Top-k:  WEIGHT=0.01, TOPK=0.05
+```
+
+控制组仍是 `ab_edge_ft_control_sd0`（image 0.1325 / boundary 0.4223）。
+
+验收和 E2 一样：boundary RMSE 降 ≥5%，image 退化 ≤0.002，
+flat/outlier 不变差。如果一阶权重没有效果，再扫：
+
+```text
+BerHu WEIGHT: 0.02 / 0.1 / 0.2
+Top-k WEIGHT: 0.005 / 0.02 / 0.05
+```
+
+对照仍是 E2 的 `ab_edge_ft_control_sd0`。
 
 ### E1：RGB guided filter（已完成，未通过）
 
@@ -496,6 +583,59 @@ control 是 E2 的 `ab_edge_ft_control_sd0`（3 epoch plain MSE）。
 
 下一步转 **E3b（多一级 decoder 到 256×320）** 或 **E5（refiner）**。
 
+### E3b：高分辨率 decoder（已完成，3-epoch 未通过）
+
+在现有 decoder 后加一级 `UpProjModule(64→32)`：
+
+```text
+decoder: 64×128×160
+extra_up: 32×256×320
+conv3_hr: 32→1
+bilinear: 1×228×304
+```
+
+- 从最终 checkpoint 出发；
+- 新模块随机初始化；
+- `HEAD_ONLY_EPOCHS=0`，全模型低 lr 联合微调 3 epoch；
+- 控制组仍是 `ab_edge_ft_control_sd0`。
+
+运行：
+
+```bash
+export S2D_RUNS=/root/DZQ/CV/s2d_baseline/runs_big
+export CKPT="$S2D_RUNS/ablations/ab_sens_lr02_sd1/best.pth.tar"
+
+SEED=0 bash scripts/ablation/09_edge/e3b.sh
+```
+
+### E3b.1 结果（2026-12-04，`ab_edge_highres_e3b_sd0`）
+
+| run/epoch | image RMSE | boundary RMSE | flat RMSE | outlier |
+|---|---:|---:|---:|---:|
+| control | **0.1325** | **0.4223** | **0.1028** | 0.6140 |
+| E3b epoch 1 | 0.2138 | 0.4989 | 0.1876 | 0.7368 |
+| E3b epoch 2 | 0.1727 | 0.4595 | 0.1448 | 0.6921 |
+| E3b epoch 3 | **0.1567** | **0.4442** | **0.1276** | **0.6654** |
+
+结论：
+
+- E3b 3 epoch 全面差于 control（image +0.024，boundary +5.2%），
+  **不通过**；
+- 但 best epoch 是 3（最后一轮），训练 loss 从 3.99 快速降到 0.036，
+  说明 **新 decoder 还在收敛，3 epoch 不足**；
+- 这不是“高分辨率 decoder 无效”的证据，而是“随机初始化新 decoder +
+  3 epoch 微调”这个协议不成立；
+- 若继续 E3b，需要：
+  1. 10–15 epoch 训练；
+  2. 对应同长度的 control；
+  3. 或者先冻结 base、只训 `extra_up/conv3_hr` 若干 epoch，再联合。
+- 当前优先级建议低于 E5：E3a 已证明小残差头不够，E3b 需要更长训练才能判断。
+
+验收（如果继续）：相对 control，boundary RMSE 降 ≥5%，image 退化 ≤0.002，
+flat/outlier 不变差。
+
+### E4：Edge-gated SkipFusion
+
 ### E4：Edge-gated SkipFusion
 
 - 用 RGB 梯度或浅层特征生成 edge gate；
@@ -558,6 +698,7 @@ control 是 E2 的 `ab_edge_ft_control_sd0`（3 epoch plain MSE）。
 | E1 | `ab_sens_lr02_sd1`（gf r4/e1e-4） | 0.1353 | 0.4170 | 0.1101 | 0.6192 | 0.9904 | boundary 仅 −1.6%，全局 +0.0021，拒绝 |
 | E2 | `ab_edge_ft_e1.0_g0_sd0`（best edge） | 0.1328 | 0.4208 | 0.1037 | 0.6158 | 0.9909 | boundary 仅 −0.36%，未达 5%，拒绝 |
 | E3a | `ab_edge_head_e3a_sd0_1`（head-only 5ep） | 0.1314 | 0.4215 | 0.1017 | 0.6055 | 0.9909 | boundary 仅 −0.20%，未达 5%，拒绝 |
+| E3b | `ab_edge_highres_e3b_sd0`（3ep） | 0.1567 | 0.4442 | 0.1276 | 0.6654 | 0.9867 | 新 decoder 未收敛，3ep 全面变差 |
 | E4 | 待做 | | | | | | |
 | E5 | 待做 | | | | | | |
 | E6 | 待做 | | | | | | |
@@ -619,7 +760,22 @@ control 是 E2 的 `ab_edge_ft_control_sd0`（3 epoch plain MSE）。
 - 联合微调反而变差；head-only 第 1 epoch 后基本饱和；
 - 结论：E3a 对全局略有帮助（image −0.0011），但**没有解决边界问题**，
   boundary 只降 0.20%，远低于 5%；
-- 停止 E3a，下一步转 E3b（高分辨率 decoder）或 E5（refiner）。
+- 停止 E3a，下一步转 E3b（高分辨率 decoder）或 E5（refiner）；
+- E3b 代码已实现并跑完 3 epoch：`ab_edge_highres_e3b_sd0`；
+- 结果：image 0.1567，boundary 0.4442，flat 0.1276，outlier 0.6654，
+  全面差于 control（0.1325 / 0.4223）；
+- 但 best epoch=3（最后一轮），训练 loss 从 3.99 快速下降，
+  说明新 decoder 还在收敛，3 epoch 不足以判断架构；
+- 若继续 E3b，需要 10–15 epoch + 同长度 control；
+  否则优先转 E5（refiner）。
+- E0.2 代码已实现并跑完：`boundary_error_distribution.json`；
+- 结果：top 1% 边界像素贡献 32.3% 平方误差，top 5% 贡献 63.0%；
+  p99=1.69m，max=7.37m，说明 RMSE 被尾部主导；
+- 这是 E2 平均加权失效的解释；下一步测试 robust boundary loss /
+  top-5% hard-example loss；
+- R1/R2 代码已实现：`MaskedRobustBoundaryLoss` +
+  `scripts/ablation/10_robust/{berhu,topk}.sh`；
+  默认 BerHu w=0.05/c=0.5，top-k w=0.01/5%，控制组仍用 E2 control。
 
 ### 2026-11-30
 

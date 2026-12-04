@@ -136,6 +136,57 @@ class MaskedBoundaryLoss(nn.Module):
         return loss
 
 
+class MaskedRobustBoundaryLoss(nn.Module):
+    """MSE 全体 + 边界 robust / hard-example 项。
+
+    robust_mode:
+        "berhu": 边界像素用 BerHu，降低极端误差的平方权重
+        "topk":  每 batch 取边界误差最大的 top-k 比例，重点优化尾部
+    """
+
+    def __init__(self, robust_mode="berhu", robust_weight=1.0,
+                 edge_threshold=0.5, berhu_c=0.5, topk_fraction=0.05):
+        super().__init__()
+        if robust_mode not in ("berhu", "topk"):
+            raise ValueError("robust_mode must be berhu/topk")
+        self.robust_mode = robust_mode
+        self.robust_weight = float(robust_weight)
+        self.edge_threshold = float(edge_threshold)
+        self.berhu_c = float(berhu_c)
+        self.topk_fraction = float(topk_fraction)
+        self.base = MaskedMSELoss()
+
+    def forward(self, pred, target):
+        assert pred.shape == target.shape
+        mask = target > 0
+        base = self.base(pred, target)
+        if not mask.any():
+            return base
+
+        score = _sobel_magnitude(target)
+        edge = mask & (score >= self.edge_threshold)
+        if not edge.any():
+            return base
+
+        diff = (pred - target).abs()
+        if self.robust_mode == "berhu":
+            c = max(self.berhu_c, 1e-6)
+            err = torch.where(
+                diff <= c,
+                0.5 * diff * diff,
+                c * (diff - 0.5 * c),
+            )
+            robust = err[edge].mean()
+        else:
+            errors = diff[edge]
+            k = max(1, int(round(errors.numel() * self.topk_fraction)))
+            # 只对选中的 hard examples 反传；排序本身不产生梯度。
+            topk = torch.topk(errors, k=min(k, errors.numel()),
+                              largest=True).values
+            robust = (topk * topk).mean()
+        return base + self.robust_weight * robust
+
+
 class MaskedNormalLoss(nn.Module):
     """法向损失：约束表面的朝向"""
     def forward(self, pred, target):

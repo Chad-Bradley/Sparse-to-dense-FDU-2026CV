@@ -86,6 +86,8 @@ class Config:
     # E3a：full-resolution 边缘残差头（zero-init）
     edge_residual: bool = False
     edge_residual_hidden: int = 16
+    # E3b：在 decoder 后加一级 UpProj，输出 256×320 再 resize 到 228×304
+    high_res_head: bool = False
 
     # --- 优化 ---
     epochs: int = 15
@@ -134,6 +136,8 @@ class Config:
             raise ValueError("edge_residual requires rgb or rgbd")
         if self.edge_residual_hidden < 1:
             raise ValueError("edge_residual_hidden must be positive")
+        if self.high_res_head and self.learned_upsample:
+            raise ValueError("high_res_head and learned_upsample are exclusive")
         if self.prop_kernel < 3 or self.prop_kernel % 2 == 0 or self.prop_steps < 1:
             raise ValueError("Propagation needs an odd kernel >= 3 and positive steps")
         if self.refiner_only_epochs < 0 or self.epochs < 1 or self.lr_step < 1:
@@ -184,6 +188,7 @@ class Config:
             prop_steps=self.prop_steps, preserve_sparse=self.preserve_sparse,
             edge_residual=self.edge_residual,
             edge_residual_hidden=self.edge_residual_hidden,
+            high_res_head=self.high_res_head,
         )
 
     def to_dict(self) -> dict:
