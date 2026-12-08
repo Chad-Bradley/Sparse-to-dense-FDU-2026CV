@@ -15,7 +15,9 @@ TASK2 的说明见 [TASK2.md](TASK2.md)；
 实验报告的结构、表格模板和协议对比建议见 [REPORT_GUIDE.md](REPORT_GUIDE.md)；
 按当前结果整理的完整报告大纲见 [EXPERIMENT_REPORT_OUTLINE.md](EXPERIMENT_REPORT_OUTLINE.md)；
 边界模糊问题的现象、指标和实验计划见 [BOUNDARY_BLUR_NOTES.md](BOUNDARY_BLUR_NOTES.md)；
-全量实验数据与 3-seed 汇总见 [ALL_EXPERIMENT_RESULTS_2026-12-01.md](ALL_EXPERIMENT_RESULTS_2026-12-01.md)。
+全量实验数据与 3-seed 汇总见 [ALL_EXPERIMENT_RESULTS_2026-12-01.md](ALL_EXPERIMENT_RESULTS_2026-12-01.md)；
+2026-12-07 去重后的主表见 [MASTER_RESULTS_2026-12-07.md](MASTER_RESULTS_2026-12-07.md)；
+边界实验汇总见 [BOUNDARY_EXPERIMENTS_SUMMARY_2026-12-07.md](BOUNDARY_EXPERIMENTS_SUMMARY_2026-12-07.md)。
 
 > 说明：旧文档中引用的 `DESIGN.md`、`FORMULAS.md` 不包含在本仓库里；
 > 指标口径见下文与 `s2d/metrics.py` 的 docstring。
@@ -32,6 +34,8 @@ s2d_baseline/
 ├── EXPERIMENT_REPORT_OUTLINE.md  按当前结果整理的实验报告大纲
 ├── BOUNDARY_BLUR_NOTES.md    边界模糊现象、指标与实验计划
 ├── ALL_EXPERIMENT_RESULTS_2026-12-01.md  全量实验数据与 3-seed 汇总
+├── MASTER_RESULTS_2026-12-07.md  去重后的实验主表
+├── BOUNDARY_EXPERIMENTS_SUMMARY_2026-12-07.md  边界实验汇总
 ├── requirements.txt          Python 依赖（torch 需按平台单独安装）
 ├── train.sh                  训练启动脚本（conda + GPU + 日志）
 ├── s2d/

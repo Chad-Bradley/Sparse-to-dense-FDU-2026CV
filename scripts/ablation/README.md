@@ -61,6 +61,7 @@ scripts/ablation/
     ├── A_C_none_skip.sh
     ├── B_C_aug_sparse_skip.sh
     ├── A_B_C_none_sparse_skip.sh
+    ├── A_B_C_ms_none_sparse_skip.sh
     ├── A_B_C_none_sentinel_skip.sh
     └── sensitivity/
         ├── lr005.sh
@@ -212,6 +213,7 @@ CLIP_GRAD_NORM=0 SEED=0 bash scripts/ablation/06_sampling/paper200.sh
 | A+C | none | zero | on | `ab_final_none_skip` | `A_C_none_skip.sh` |
 | B+C | baseline aug | sparse | on | `ab_final_aug_sparse_skip` | `B_C_aug_sparse_skip.sh` |
 | A+B+C | none | sparse | on | `ab_final_none_sparse_skip` | `A_B_C_none_sparse_skip.sh` |
+| A+B+C+multiscale | none | sparse | on | `ab_final_none_msskip_sparse` | `A_B_C_ms_none_sparse_skip.sh` |
 
 运行缺失的 4 个 cell：
 
@@ -485,6 +487,16 @@ SEED=0 bash scripts/ablation/10_robust/topk.sh
 - BerHu：`WEIGHT=0.05`、`C=0.5`；
 - top-k：`WEIGHT=0.01`、`TOPK=0.05`；
 - 控制组用 `ab_edge_ft_control_sd0`。
+
+## 11_refiner：E5a CSPN-lite
+
+```bash
+SEED=0 bash scripts/ablation/11_refiner/e5_refiner.sh
+SEED=0 bash scripts/ablation/11_refiner/e5_control.sh
+```
+
+从最终 `ab_sens_lr02_sd1` 出发；refiner 组 3 epoch refiner-only + 5 epoch joint，
+control 组多训 5 epoch。两组都写到大盘 `$S2D_RUNS/ablations`。
 
 ## 环境变量
 

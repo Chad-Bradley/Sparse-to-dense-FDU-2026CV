@@ -1,11 +1,13 @@
-# 全量实验结果汇总（2026-12-01，更新至 2026-12-04）
+# 全量实验结果汇总（2026-12-01，更新至 2026-12-07）
+
+> 去重后的主表见 [MASTER_RESULTS_2026-12-07.md](MASTER_RESULTS_2026-12-07.md)。
 
 > 数据来源：`results/`（当前也同步到 `runs/results/`），仅统计
 > `summary.json` 中 `status=completed` 的 run。  
 > 指标：best checkpoint（按验证集 **image RMSE** 选择）上的 image 口径指标。  
 > `seed 0/1/2` 为真正的不同随机种子；同 seed 重跑不当作 seed。  
-> 当前有效 run：**65 个**；重复/旧协议/failed 见文末“排除记录”。  
-> Tier1（2×2×2 的 3 seed）已完成；剩余主要是 Tier2（sentinel seed 1/2）和边界实验。
+> 当前有效 run：**67 个**；重复/旧协议/failed 见文末“排除记录”。  
+> Tier1（2×2×2 的 3 seed）和 Tier2（sentinel 3 seed）已完成；剩余主要是边界实验与 E5。
 
 ---
 
@@ -182,7 +184,7 @@ upproj 参照使用同 commit 的 `ab_base_sd0_1`（seed 0 rerun）。
 | A+C | none + skips | 0 | 13 | 0.1562 | 0.0316 | 0.0850 | 0.0136 | 0.9876 | 0.9980 | 0.9996 | 3 seed 已完成 |
 | B+C | aug + sparse + skips | 0 | 10 | 0.1496 | 0.0283 | 0.0766 | 0.0121 | 0.9880 | 0.9981 | 0.9996 | 3 seed 已完成 |
 | **A+B+C** | none + sparse + skips | 0 | 10 | **0.1452** | 0.0277 | 0.0746 | 0.0119 | 0.9889 | 0.9983 | 0.9997 | 3 seed 已完成 |
-| A+B'+C | none + sentinel + skips | 0 | 13 | 0.1570 | 0.0317 | 0.0851 | 0.0137 | 0.9872 | 0.9980 | 0.9996 | **[Tier2 待补 seed1/2]** |
+| A+B'+C | none + sentinel + skips | 0 | 13 | 0.1570 | 0.0317 | 0.0851 | 0.0137 | 0.9872 | 0.9980 | 0.9996 | 3 seed 已完成（seed1/2 为外部 mixed run） |
 
 ### 7.2 已有 3 seed 的 cell（mean ± std）
 
@@ -196,6 +198,7 @@ upproj 参照使用同 commit 的 `ab_base_sd0_1`（seed 0 rerun）。
 | A+C（none + skips） | 0/1/2 | **0.1563 ± 0.0004** | 0.0314 ± 0.0002 | 0.0843 ± 0.0007 | 0.0135 ± 0.0001 | 0.9873 ± 0.0002 | 0.9980 ± 0.0000 | 0.9996 ± 0.0000 |
 | B+C | 0/1/2 | **0.1511 ± 0.0019** | 0.0283 ± 0.0003 | 0.0775 ± 0.0012 | 0.0122 ± 0.0001 | 0.9878 ± 0.0003 | 0.9981 ± 0.0001 | 0.9996 ± 0.0000 |
 | **A+B+C, lr=0.01** | 0/1/2 | **0.1450 ± 0.0002** | 0.0276 ± 0.0001 | 0.0747 ± 0.0003 | 0.0119 ± 0.0000 | 0.9890 ± 0.0001 | 0.9983 ± 0.0000 | 0.9997 ± 0.0000 |
+| A+B'+C（sentinel） | 0/1/2 | 0.1580 ± 0.0009 | 0.0319 ± 0.0002 | 0.0855 ± 0.0007 | 0.0137 ± 0.0001 | 0.9869 ± 0.0003 | 0.9979 ± 0.0001 | 0.9996 ± 0.0000 |
 
 > **B 和 A+B 的 3 seed 不稳定**：B 的 seed 1 是 0.5773，A+B 的 seed 1 是 0.3558；
 > 均值/方差被异常 seed 主导。报告时应同时列三个 seed，或把这两组标为“不稳定，
@@ -212,11 +215,12 @@ upproj 参照使用同 commit 的 `ab_base_sd0_1`（seed 0 rerun）。
 
 备注：
 
-- A+B（none + sparse，无 skips）在 seed 0 出现 **0.5863** 的异常，训练/验证差距大，
-  更像泛化崩溃而不是正常组合；补 seed 1/2 后可判断是否 seed 0 偶发。
+- A+B（none + sparse，无 skips）的 seed 0/1 出现 0.5863 / 0.3558 异常，
+  seed 2 为 0.1647；确认这个组合**不稳定**，不是单 seed 偶发。
 - A+B+C 在 lr=0.01 下 3 seed 非常稳定；lr=0.02 进一步降到 0.1336。
-- sentinel 版（A+B'+C）只比 sparse 版差 0.0118（0.1570 vs 0.1452），但为单 seed；
-  Tier2 补 seed 后确认。
+- sentinel 版（A+B'+C）3 seed 为 **0.1580 ± 0.0009**，比 sparse 版
+  0.1450 差约 0.013；seed 1/2 来自外部 mixed run（A100、另一 commit），
+  结论方向与 seed 0 一致。
 
 ---
 
@@ -277,6 +281,10 @@ UpProj decoder 到 256×320。
 E3b 的 3 epoch 全面变差，但 best epoch=3 仍在下降，不能据此判定架构无效。
 **E3a 拒绝；E3b 需 10–15 epoch + control 才公平，否则转 E5。**
 
+边界尾部 robust loss：BerHu w=0.05 为 0.1325 / 0.4221（−0.05%）；
+top-k w=0.01 为 0.1333 / 0.4207（−0.38%），flat +2%、outlier 变差。
+两组都未达 5%，**R1/R2 拒绝**。
+
 ## 11. 待补实验：Tier1 / Tier2
 
 ### 9.1 Tier1：2×2×2 矩阵 3 seed 已完成
@@ -290,22 +298,66 @@ tier1_none_sparse_skip_seed12_2026-12-03.zip
 **不稳定提示**：B（aug+sparse）和 A+B（none+sparse）的 seed 1 分别达到
 0.5773 / 0.3558，均值被异常 seed 主导；C、A+C、B+C、A+B+C 三 seed 稳定。
 
-### 9.2 Tier2：最终方案的 sentinel 对照（2 个 run）
+### 9.2 Tier2：sentinel 3 seed 已完成
 
-| cell | 现有 | 要补 | 命令 |
-|---|---|---|---|
-| A+B'+C（none + sentinel + skips） | seed 0（0.1570） | seed 1/2 | `SEED=1/2 bash scripts/ablation/07_final/A_B_C_none_sentinel_skip.sh` |
+| cell | seed 0 | seed 1 | seed 2 | mean ± std |
+|---|---:|---:|---:|---:|
+| A+B'+C（none + sentinel + skips） | 0.1570 | 0.1583* | 0.1588* | **0.1580 ± 0.0009** |
 
-用途：确认 sparse 0.1452 vs sentinel 0.1570 不是单 seed 偶然。
+`*` seed 1/2 来自外部 mixed run（A100、另一 commit）；结论与 seed 0 一致：
+sentinel 明显差于 sparse（0.1580 vs 0.1450）。
 
+## 12. 混合设置补充结果（外部）
 
+来源：`runs/混合设置实验结果/ablations`，A100 80GB、torch 2.1.0，
+不同 commit（`7e5c899` / `16b6250` / `49f828f` / `acd2074`）。
+**这些结果不并入主表的 3-seed 均值**，除非特别注明；`ab_up_*` 与主表重复。
 
-## 12. 数据截止
+| run | seed | best ep | RMSE | AbsRel | MAE | lg10 | δ1 | δ2 | δ3 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ab_base_sd0` | 0 | 13 | 0.1833 | 0.0392 | 0.1056 | 0.0168 | 0.9816 | 0.9972 | 0.9995 |
+| `ab_final_aug_sparse_skip_sd1` | 1 | 11 | 0.1496 | 0.0278 | 0.0759 | 0.0119 | 0.9881 | 0.9982 | 0.9997 |
+| `ab_final_aug_sparse_skip_sd2` | 2 | 14 | 0.1514 | 0.0282 | 0.0775 | 0.0121 | 0.9877 | 0.9981 | 0.9996 |
+| `ab_final_nogeo_sparse_skip_sd1` | 1 | 14 | 0.1443 | 0.0276 | 0.0737 | 0.0118 | 0.9889 | 0.9983 | 0.9997 |
+| `ab_final_nogeo_sparse_skip_sd2` | 2 | 11 | 0.1474 | 0.0282 | 0.0765 | 0.0121 | 0.9885 | 0.9982 | 0.9997 |
+| `ab_final_none_sparse_skip_sd1` | 1 | 14 | 0.1448 | 0.0275 | 0.0746 | 0.0119 | 0.9890 | 0.9983 | 0.9997 |
+| `ab_final_none_sparse_skip_sd2` | 2 | 11 | 0.1446 | 0.0271 | 0.0733 | 0.0117 | 0.9889 | 0.9983 | 0.9997 |
+| `ab_final_none_sentinel_skip_sd1` | 1 | 14 | 0.1583 | 0.0319 | 0.0850 | 0.0137 | 0.9866 | 0.9979 | 0.9996 |
+| `ab_final_none_sentinel_skip_sd2` | 2 | 15 | 0.1588 | 0.0322 | 0.0863 | 0.0139 | 0.9869 | 0.9979 | 0.9996 |
+| `ab_final_none_msskip_sparse_sd1` | 1 | 12 | **0.1439** | 0.0273 | 0.0734 | 0.0117 | 0.9890 | 0.9984 | 0.9997 |
+| `ab_final_none_sparse_skip_learned_sd1` | 1 | 11 | 0.1484 | 0.0303 | 0.0787 | 0.0129 | 0.9883 | 0.9982 | 0.9997 |
+| `ab_final_aug_sparse_skip_learned_sd1` | 1 | 12 | 0.1546 | 0.0302 | 0.0801 | 0.0129 | 0.9869 | 0.9979 | 0.9996 |
+| `ab_final_none_sparse_deconv2_sd1` | 1 | 9 | 0.6151 | 0.1846 | 0.4634 | 0.0757 | 0.7276 | 0.9296 | 0.9800 |
+| `ab_final_none_sparse_upconv_sd1` | 1 | 11 | 0.5887 | 0.1755 | 0.4449 | 0.0724 | 0.7461 | 0.9395 | 0.9824 |
+| `ab_final_none_sparse_upconv_learned_sd1` | 1 | 14 | 0.6146 | 0.1851 | 0.4654 | 0.0761 | 0.7260 | 0.9291 | 0.9807 |
+| `ab_up_deconv2_sd0` | 0 | 9 | 0.1858 | 0.0410 | 0.1078 | 0.0175 | 0.9809 | 0.9970 | 0.9994 |
+| `ab_up_upconv_sd0` | 0 | 13 | 0.1844 | 0.0394 | 0.1078 | 0.0170 | 0.9817 | 0.9973 | 0.9995 |
+| `ab_up_learned_sd0` | 0 | 10 | 0.1875 | 0.0408 | 0.1105 | 0.0175 | 0.9812 | 0.9972 | 0.9995 |
 
-- 日期：**2026-12-04**
-- 当前有效 completed：**65 个 run**
+与主表 seed0 的匹配情况：
+
+- **能按同配置匹配 sd0 的只有**：B+C、A+B+C、sentinel；
+  B+C / A+B+C 主表本来就有 3 seed，sentinel 已补成 0.1580 ± 0.0009；
+- `nogeo`、`none+multiscale+skips+sparse`、`learned`、`deconv2/upconv`
+  在 `runs/results` 里**没有同配置的 sd0**，不能算有效 3-seed 均值；
+- 如果这些 sd0 在别的目录，请把路径给我；否则只能报告 mixed 的 2-seed 均值：
+  `nogeo 0.1458 ± 0.0022`、`A+B+C 0.1447 ± 0.0001`、
+  `B+C 0.1505 ± 0.0013`、`sentinel 0.1586 ± 0.0003`。
+
+观察：
+
+- `aug+sparse+skip`、`none+sparse+skip` 与主表 B+C/A+B+C 基本一致，说明主结果稳定；
+- `nogeo`（几何关、ColorJitter 0.4）没有比 none 更好；
+- `learned` 头仍差于 upproj；
+- `deconv2/upconv` 在没有 skips 时崩到 0.59–0.62，和 A+B 异常同类；
+- `none+multiscale+skips+sparse` seed1 为 0.1439，略低于主表 A+B+C 的
+  0.1450，但只有单 seed 且来自另一 checkout，不能直接宣称更好。
+
+## 13. 数据截止
+
+- 日期：**2026-12-07**
+- 主结果 completed：**67 个 run**；另有外部 mixed 结果 **18 个 run**（未并入主表计数）
 - 已完成：baseline 3 seed；2×2×2 八个 cell 全部 seed 0/1/2；
   最终方案 3 seed；P3 20/50/200；损失/增强/上采样/无效点/网络单 seed；
-  敏感性；E2 control/edge/gradient/edge_gradient；E3a 3ep/5ep、E3b 3ep。
-- 待补：Tier2（sentinel 最终方案 seed 1/2）、E3b 长训练/E5 等
-  （见 `BOUNDARY_BLUR_NOTES.md`）。
+  敏感性；E2 control/edge/gradient/edge_gradient；E3a 3ep/5ep、E3b 3ep、R1/R2 robust loss；sentinel 3 seed 已用外部 mixed 补齐。
+- 待补：E5 refiner、E3b 长训练；边界实验见 `BOUNDARY_BLUR_NOTES.md`。

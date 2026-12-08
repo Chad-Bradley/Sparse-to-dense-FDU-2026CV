@@ -142,11 +142,11 @@ python -m scripts.analyze \
 | E0 | P0 | 边界量化 | 用 `analyze.py` 统计边界/平坦 RMSE | 确认问题 | 无 | **已完成** |
 | E1 | P0 | RGB guided filter | 后处理，不重训 | 快速改善边缘 | 可能产生 halo/飞点 | **已完成，未通过** |
 | E2 | P1 | 边界加权 + 梯度辅助损失 | MSE + λ_g·Gradient + λ_e·EdgeWeighted | 边界更锐利 | 权重过大会伤全局 | **已完成，未通过** |
-| R1 | P1 | robust BerHu boundary | MSE + λ·BerHu(boundary) | 降低尾部影响 | 可能忽略难边界 | **代码已实现，待运行** |
-| R2 | P1 | top-k hard boundary | MSE + λ·top5% boundary MSE | 直接优化尾部 | 可能追 GT 噪声 | **代码已实现，待运行** |
+| R1 | P1 | robust BerHu boundary | MSE + λ·BerHu(boundary) | 降低尾部影响 | 可能忽略难边界 | **已完成，未通过** |
+| R2 | P1 | top-k hard boundary | MSE + λ·top5% boundary MSE | 直接优化尾部 | 可能追 GT 噪声 | **已完成，未通过** |
 | E3 | P1 | 边缘感知上采样 | 替换最后 bilinear 或加 edge-aware head | 输出更锐利 | 可能全局变差 | E3a/E3b 3ep 未通过 |
 | E4 | P2 | Edge-gated SkipFusion | RGB 边缘 gate 控制 skip 融合 | 边界特征更强 | 结构改动较大 | 待做 |
-| E5 | P2 | 轻量 CSPN/guided refiner | coarse depth + RGB 边界精炼 | 边界传播更好 | 额外参数/训练 | 待做 |
+| E5 | P2 | 轻量 CSPN/guided refiner | coarse depth + RGB 边界精炼 | 边界传播更好 | 额外参数/训练 | **E5a 完成，未通过** |
 | E6 | P2 | 高分辨率 fine-tune | 256×320 或更高，短时间微调 | 细边界提升 | 显存/时间 | 待做 |
 | E7 | P2 | 边界-focused crop | 提高边界 patch 采样比例 | 难例更多 | 改变数据分布 | 待做 |
 
@@ -309,6 +309,27 @@ Top-k WEIGHT: 0.005 / 0.02 / 0.05
 ```
 
 对照仍是 E2 的 `ab_edge_ft_control_sd0`。
+
+### E0.3.1 结果（2026-12-04，R1/R2）
+
+| run | image RMSE | boundary RMSE | Δ boundary | flat RMSE | outlier |
+|---|---:|---:|---:|---:|---:|
+| control | **0.1325** | **0.4223** | — | **0.1028** | 0.6140 |
+| BerHu w=0.05 | 0.1325 | 0.4221 | −0.05% | 0.1028 | 0.6140 |
+| top-k w=0.01 | 0.1333 | 0.4207 | −0.38% | 0.1048 | 0.6193 |
+
+结论：
+
+- **BerHu 几乎完全没变化**：boundary −0.05%，image/flat 持平；
+- **top-k 只把 boundary 降 0.38%**，但 image +0.0008、flat +2.0%、
+  outlier 变差；
+- 远低于 5% 验收，**R1/R2 都拒绝**；
+- 这说明 E0.2 的尾部不是简单“损失权重”能修的：
+  极端边界像素可能对应 GT 噪声、遮挡歧义或不可见区域，
+  top-k 会让模型去追这些不可学目标，反而伤平坦区域。
+
+**结论：损失函数方向到此为止**，不再扫 BerHu/top-k 权重。
+下一步应转向 E5 refiner、E3b 长训练或 E6 高分辨率训练。
 
 ### E1：RGB guided filter（已完成，未通过）
 
@@ -644,14 +665,71 @@ flat/outlier 不变差。
 
 **为什么**：当前 SkipFusion 的 skip 也经过 bilinear，边界高频有损失；gate 可以让融合更有选择性。
 
-### E5：轻量 refiner
+### E5a：CSPN-lite refiner（代码已实现，待运行）
 
-- 在 coarse depth 后接 2–3 步邻域传播；
-- 输入 RGB、coarse depth、sparse mask；
-- 只做边界精炼，不做全图大改。
+在最终 A+B+C 的 coarse depth 后接现有 CSPN-lite：
 
-**为什么**：CSPN 的本质是用 RGB 边缘传播深度；之前 CSPN-lite 全局只提升 0.0027，
-但可以专门看边界 RMSE，可能对边界更有效。
+```text
+coarse depth + decoder feature + sparse + sparse mask
+→ 3×3 邻域 8 个 affinity
+→ 3 步传播
+→ refined depth
+```
+
+训练分两阶段：
+
+```text
+3 epoch refiner-only（冻结 backbone，refiner_lr=1e-3）
+5 epoch joint（joint_lr=1e-4）
+```
+
+控制组：从同一最终 checkpoint 多训 5 epoch，不加 refiner。
+
+运行：
+
+```bash
+export S2D_RUNS=/root/DZQ/CV/s2d_baseline/runs_big
+export INIT_CKPT="$S2D_RUNS/ablations/ab_sens_lr02_sd1/best.pth.tar"
+
+SEED=0 bash scripts/ablation/11_refiner/e5_refiner.sh
+SEED=0 bash scripts/ablation/11_refiner/e5_control.sh
+```
+
+输出：
+
+```text
+$S2D_RUNS/ablations/ab_edge_refiner_e5_sd0/
+$S2D_RUNS/ablations/ab_edge_refiner_e5_control_sd0/
+```
+
+验收：相对 control，boundary RMSE 降 ≥5%，image 退化 ≤0.002，
+flat/outlier 不变差。
+
+**为什么**：CSPN 的本质是用邻域/稀疏 anchor 传播深度；之前 CSPN-lite 从 baseline
+出发全局只提升 0.0027，但这次从最终方案出发，并且专门看 boundary RMSE。
+
+### E5a.1 结果（2026-12-07，image 部分）
+
+| run | best epoch | image RMSE | AbsRel | δ1 |
+|---|---:|---:|---:|---:|
+| control | 4 | 0.132384 | 0.02410 | 0.99091 |
+| CSPN-lite refiner | 4 | **0.131696** | 0.02372 | 0.99100 |
+
+boundary 分析（threshold=0.5）：
+
+| 指标 | control | CSPN-lite | Δ |
+|---|---:|---:|---:|
+| image RMSE | 0.1324 | **0.1317** | −0.52% |
+| boundary RMSE | 0.4228 | **0.4216** | −0.28% |
+| flat RMSE | 0.1027 | **0.1021** | −0.66% |
+| boundary AbsRel | 0.07674 | 0.07614 | −0.8% |
+
+- refiner 的 image/boundary/flat 都略好，但 **boundary 只降 0.28%**；
+- 远低于 5% 验收，**E5a 拒绝**；
+- refiner-only 3 epoch 从 0.13278 到 0.13250；joint epoch4 到 0.13170，
+  之后回升；best epoch 4；
+- E5a 和 E3a 的收益都在 0.3–0.5% 量级，说明这些轻量边界模块只能微调，
+  不能解决边界尾部。
 
 ### E6：高分辨率 fine-tune
 
@@ -697,10 +775,12 @@ flat/outlier 不变差。
 | E0 | `ab_sens_lr02_sd1` | 0.1569 pixel / 0.1331 image | 0.3950（top10%）；0.4239 @0.5 | 0.1002（bottom90%）；0.1034 @0.5 | — | 0.9909 | 边界/平坦 3.9–4.6×，边界误差确认 |
 | E1 | `ab_sens_lr02_sd1`（gf r4/e1e-4） | 0.1353 | 0.4170 | 0.1101 | 0.6192 | 0.9904 | boundary 仅 −1.6%，全局 +0.0021，拒绝 |
 | E2 | `ab_edge_ft_e1.0_g0_sd0`（best edge） | 0.1328 | 0.4208 | 0.1037 | 0.6158 | 0.9909 | boundary 仅 −0.36%，未达 5%，拒绝 |
+| R1 | `ab_edge_ft_robust_berhu_w0.05_sd0` | 0.1325 | 0.4221 | 0.1028 | 0.6140 | 0.9910 | boundary −0.05%，拒绝 |
+| R2 | `ab_edge_ft_robust_topk_w0.01_sd0` | 0.1333 | 0.4207 | 0.1048 | 0.6193 | 0.9907 | boundary −0.38%，flat/outlier 变差，拒绝 |
 | E3a | `ab_edge_head_e3a_sd0_1`（head-only 5ep） | 0.1314 | 0.4215 | 0.1017 | 0.6055 | 0.9909 | boundary 仅 −0.20%，未达 5%，拒绝 |
 | E3b | `ab_edge_highres_e3b_sd0`（3ep） | 0.1567 | 0.4442 | 0.1276 | 0.6654 | 0.9867 | 新 decoder 未收敛，3ep 全面变差 |
+| E5a | `ab_edge_refiner_e5_sd0` | 0.1317 | 0.4216 | 0.1021 | — | 0.9910 | boundary −0.28%，未达 5%，拒绝 |
 | E4 | 待做 | | | | | | |
-| E5 | 待做 | | | | | | |
 | E6 | 待做 | | | | | | |
 | E7 | 待做 | | | | | | |
 
@@ -773,9 +853,16 @@ flat/outlier 不变差。
   p99=1.69m，max=7.37m，说明 RMSE 被尾部主导；
 - 这是 E2 平均加权失效的解释；下一步测试 robust boundary loss /
   top-5% hard-example loss；
-- R1/R2 代码已实现：`MaskedRobustBoundaryLoss` +
-  `scripts/ablation/10_robust/{berhu,topk}.sh`；
-  默认 BerHu w=0.05/c=0.5，top-k w=0.01/5%，控制组仍用 E2 control。
+- R1/R2 已完成：
+  BerHu w=0.05：image 0.1325，boundary 0.4221（−0.05%），flat 持平；
+  top-k w=0.01：image 0.1333，boundary 0.4207（−0.38%），flat +2%，outlier 变差；
+- 两组都未达 5%，**R1/R2 拒绝**；
+- 结论：尾部不是简单损失加权能修的，top-k 可能在追 GT 噪声；
+- 损失函数方向停止，下一步转 E5 refiner / E3b 长训练 / E6 高分辨率；
+- E5a 已完成：control 0.1324 / boundary 0.4228；
+  CSPN-lite 0.1317 / 0.4216（image −0.52%，boundary −0.28%）；
+- boundary 远低于 5%，**E5a 拒绝**；
+- E1/E2/E3a/E5 都只带来 <1% 的边界改善，轻量后处理/小模块方向结束。
 
 ### 2026-11-30
 
