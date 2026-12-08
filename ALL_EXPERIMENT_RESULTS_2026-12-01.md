@@ -324,7 +324,9 @@ sentinel 明显差于 sparse（0.1580 vs 0.1450）。
 | `ab_final_none_sparse_skip_sd2` | 2 | 11 | 0.1446 | 0.0271 | 0.0733 | 0.0117 | 0.9889 | 0.9983 | 0.9997 |
 | `ab_final_none_sentinel_skip_sd1` | 1 | 14 | 0.1583 | 0.0319 | 0.0850 | 0.0137 | 0.9866 | 0.9979 | 0.9996 |
 | `ab_final_none_sentinel_skip_sd2` | 2 | 15 | 0.1588 | 0.0322 | 0.0863 | 0.0139 | 0.9869 | 0.9979 | 0.9996 |
-| `ab_final_none_msskip_sparse_sd1` | 1 | 12 | **0.1439** | 0.0273 | 0.0734 | 0.0117 | 0.9890 | 0.9984 | 0.9997 |
+| `ab_final_none_msskip_sparse_sd0` | 0 | 15 | **0.6038** | 0.1817 | 0.4558 | 0.0740 | 0.7373 | 0.9325 | 0.9806 |
+| `ab_final_none_msskip_sparse_sd1` | 1 | 12 | 0.1439 | 0.0273 | 0.0734 | 0.0117 | 0.9890 | 0.9984 | 0.9997 |
+| `ab_final_none_msskip_sparse_sd2` | 2 | 14 | 0.1457 | 0.0277 | 0.0755 | 0.0120 | 0.9890 | 0.9983 | 0.9997 |
 | `ab_final_none_sparse_skip_learned_sd1` | 1 | 11 | 0.1484 | 0.0303 | 0.0787 | 0.0129 | 0.9883 | 0.9982 | 0.9997 |
 | `ab_final_aug_sparse_skip_learned_sd1` | 1 | 12 | 0.1546 | 0.0302 | 0.0801 | 0.0129 | 0.9869 | 0.9979 | 0.9996 |
 | `ab_final_none_sparse_deconv2_sd1` | 1 | 9 | 0.6151 | 0.1846 | 0.4634 | 0.0757 | 0.7276 | 0.9296 | 0.9800 |
@@ -338,8 +340,8 @@ sentinel 明显差于 sparse（0.1580 vs 0.1450）。
 
 - **能按同配置匹配 sd0 的只有**：B+C、A+B+C、sentinel；
   B+C / A+B+C 主表本来就有 3 seed，sentinel 已补成 0.1580 ± 0.0009；
-- `nogeo`、`none+multiscale+skips+sparse`、`learned`、`deconv2/upconv`
-  在 `runs/results` 里**没有同配置的 sd0**，不能算有效 3-seed 均值；
+- `nogeo`、`learned`、`deconv2/upconv` 在 `runs/results` 里没有同配置 sd0；
+- `none+multiscale+skips+sparse` 有 sd0，但 **sd0 崩溃到 0.6038**，不能算均值；
 - 如果这些 sd0 在别的目录，请把路径给我；否则只能报告 mixed 的 2-seed 均值：
   `nogeo 0.1458 ± 0.0022`、`A+B+C 0.1447 ± 0.0001`、
   `B+C 0.1505 ± 0.0013`、`sentinel 0.1586 ± 0.0003`。
@@ -347,16 +349,18 @@ sentinel 明显差于 sparse（0.1580 vs 0.1450）。
 观察：
 
 - `aug+sparse+skip`、`none+sparse+skip` 与主表 B+C/A+B+C 基本一致，说明主结果稳定；
+- `none+multiscale+skips+sparse`：seed0=0.6038，seed1=0.1439，
+  seed2=0.1457；3 seed 无稳定收益，**不采用**。
 - `nogeo`（几何关、ColorJitter 0.4）没有比 none 更好；
 - `learned` 头仍差于 upproj；
 - `deconv2/upconv` 在没有 skips 时崩到 0.59–0.62，和 A+B 异常同类；
-- `none+multiscale+skips+sparse` seed1 为 0.1439，略低于主表 A+B+C 的
-  0.1450，但只有单 seed 且来自另一 checkout，不能直接宣称更好。
+- `none+multiscale+skips+sparse` seed1 为 0.1439，但 seed0 崩溃到 **0.6038**；
+  同一代码/环境，说明该配置**不稳定**，不能据此宣称 multiscale 有效。
 
 ## 13. 数据截止
 
 - 日期：**2026-12-07**
-- 主结果 completed：**67 个 run**；另有外部 mixed 结果 **18 个 run**（未并入主表计数）
+- 主结果 completed：**67 个 run**；另有外部 mixed 结果 **20 个 run**（未并入主表计数）
 - 已完成：baseline 3 seed；2×2×2 八个 cell 全部 seed 0/1/2；
   最终方案 3 seed；P3 20/50/200；损失/增强/上采样/无效点/网络单 seed；
   敏感性；E2 control/edge/gradient/edge_gradient；E3a 3ep/5ep、E3b 3ep、R1/R2 robust loss；sentinel 3 seed 已用外部 mixed 补齐。

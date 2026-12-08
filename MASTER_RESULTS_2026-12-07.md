@@ -2,7 +2,7 @@
 
 > 数据源：`runs/results/`，只统计 `summary.json` 中 `status=completed` 的 run。  
 > 指标：best checkpoint（验证集 **image RMSE** 最小）上的 image 口径。  
-> 去重后 canonical run：**79 个**；原始 completed 87 个，重复/旧协议/failed 见文末。  
+> 去重后 canonical run：**81 个**；原始 completed 89 个，重复/旧协议/failed 见文末。  
 > 完整逐 run 数据：`runs/results/_summary/master_canonical_runs.csv`。  
 > 原始自动汇总：`runs/results/_summary/summary.csv`。
 
@@ -210,12 +210,19 @@ E5 refiner 脚本已准备好，尚未有结果。
 | `ab_final_aug_sparse_skip_sd1/2` | 1/2 | 0.1496 / 0.1514 | 与主表 B+C 一致 |
 | `ab_final_none_sentinel_skip_sd1/2` | 1/2 | 0.1583 / 0.1588 | 补齐 sentinel 3 seed |
 | `ab_final_nogeo_sparse_skip_sd1/2` | 1/2 | 0.1443 / 0.1474 | 2-seed mean 0.1458 |
-| `ab_final_none_msskip_sparse_sd1` | 1 | 0.1439 | 单 seed，不能宣称优于 A+B+C |
+| `ab_final_none_msskip_sparse_sd0` | 0 | **0.6038** | seed0 崩溃 |
+| `ab_final_none_msskip_sparse_sd1` | 1 | 0.1439 | seed1 正常 |
+| `ab_final_none_msskip_sparse_sd2` | 2 | 0.1457 | seed2 正常，但比 A+B+C 略差 |
 | `ab_final_none_sparse_skip_learned_sd1` | 1 | 0.1484 | learned 更差 |
 | `ab_final_aug_sparse_skip_learned_sd1` | 1 | 0.1546 | learned 更差 |
 | `ab_final_none_sparse_deconv2_sd1` | 1 | 0.6151 | 无 skips 时崩溃 |
 | `ab_final_none_sparse_upconv_sd1` | 1 | 0.5887 | 无 skips 时崩溃 |
 | `ab_final_none_sparse_upconv_learned_sd1` | 1 | 0.6146 | 无 skips 时崩溃 |
+
+> **`msskip` 配置不稳定**：同一 commit/环境，seed0=0.6038（崩溃），
+> seed1=0.1439，seed2=0.1457；外部 mixed 的 seed1=0.14388 与本地一致。
+> 3 seed 中只有 seed1 略优于 A+B+C，seed2 略差，seed0 崩溃；
+> 该配置不能作为 multiscale 有效的证据，也不能进入最终方案。
 
 ---
 
@@ -236,8 +243,8 @@ E5 refiner 脚本已准备好，尚未有结果。
 ## 12. 数据截止
 
 - 日期：**2026-12-07**
-- canonical completed：**79 个 run**
-- 原始 completed：87 个（含重复/外部 mixed）
+- canonical completed：**81 个 run**
+- 原始 completed：89 个（含重复/外部 mixed）
 - 主要结论：A+B+C lr=0.02 最终 **0.1336 ± 0.0010**；2×2×2 8 个 cell 全部
   3 seed；B/A+B 不稳定；sentinel 0.1580；P3 与论文趋势一致。
 - 待补：E3b 长训练（10–15 epoch + control）；E5 boundary 已完成（未通过）。
