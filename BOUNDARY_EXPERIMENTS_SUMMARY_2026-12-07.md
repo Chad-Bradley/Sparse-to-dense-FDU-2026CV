@@ -16,6 +16,310 @@
 
 ---
 
+## 0.1 各方案的具体实现
+
+### E0：边界定义与误差诊断
+
+**边界像素定义**：
+
+```text
+gx = Sobel(depth, dx=1, dy=0, ksize=3)
+gy = Sobel(depth, dx=0, dy=1, ksize=3)
+score = sqrt(gx² + gy²)
+
+valid    = depth > 0
+boundary = valid & (score >= threshold)
+flat     = valid & ~boundary
+```
+
+主结果用 `threshold=0.5`；同时看 GT 梯度 **top 10%** 作为分位数定义。
+
+**统计内容**：
+
+- boundary / flat 的 RMSE、AbsRel、MAE；
+- 边界像素占有效像素比例；
+- 边界平方误差占总平方误差比例：
+
+```text
+share_boundary = n_boundary · RMSE_boundary²
+               / (n_valid · RMSE_global²)
+```
+
+- 逐图 boundary RMSE：mean / median / p90 / max；
+- 边界绝对误差分位数与 top-k 平方误差贡献；
+- `|error| > 0.05/0.1/0.2/0.5m` 的比例。
+
+**脚本**：
+
+```bash
+python -m scripts.analyze \
+  --checkpoint <checkpoint> \
+  --boundary-threshold 0.5 \
+  --error-percentiles 50,90,95,99,99.9 \
+  --error-topk 0.001,0.005,0.01,0.05
+```
+
+输出：
+
+```text
+analysis/val/best.pth/
+├── boundary_summary.json
+├── boundary_thresholds.csv
+├── boundary_per_image.csv
+└── boundary_error_distribution.json
+```
+
+---
+
+### E1：RGB guided filter 后处理
+
+**输入**：
+
+```text
+guide = gray(RGB)       # ImageNet 反归一化后，[0,1]
+src   = pred depth
+```
+
+**guided filter**（单通道，逐图）：
+
+```text
+mean_I  = box(guide)
+mean_p  = box(src)
+var_I   = box(guide²) - mean_I²
+cov_Ip  = box(guide·src) - mean_I·mean_p
+
+a = cov_Ip / (var_I + eps)
+b = mean_p - a·mean_I
+
+q = box(a)·guide + box(b)
+```
+
+**扫描**：
+
+```text
+radius = 4 / 8 / 16
+eps    = 1e-4 / 1e-3 / 1e-2
+```
+
+**评估**：
+
+- 不重训，直接对验证集预测做滤波；
+- 同时算 image/pixel、boundary/flat RMSE、outlier rate、negative rate；
+- 负值在指标前裁剪到 0，但 negative_rate 统计裁剪前。
+
+**脚本**：
+
+```bash
+python -m scripts.eval_guided_filter \
+  --checkpoint <checkpoint> \
+  --radii 4,8,16 --eps 1e-4,1e-3,1e-2 \
+  --boundary-threshold 0.5
+```
+
+---
+
+### E2：边界加权 MSE + 梯度辅助损失
+
+**边界 mask**：
+
+```text
+edge = (target > 0) & (Sobel(target) >= 0.5)
+```
+
+**边界加权 MSE**：
+
+```text
+w = 1 + λ_e · 1[edge]
+
+L_edge = Σ w·(pred-target)² / Σ w
+```
+
+除以 `Σw` 是为了保持 loss 量级，避免 λ_e 同时改变有效学习率。
+
+**梯度辅助项**：
+
+```text
+L_grad = mean( |∇pred - ∇GT|₁ )
+```
+
+总损失：
+
+```text
+L = L_edge + λ_g · L_grad
+```
+
+**第一轮配置**：
+
+```text
+control:  λ_e=0, λ_g=0
+edge:     λ_e=1.0, λ_g=0
+gradient: λ_e=0, λ_g=0.1
+combo:    λ_e=1.0, λ_g=0.1
+```
+
+从最终 checkpoint 微调 3 epoch，lr=1e-4，batch=8；
+control 是同长度 plain MSE，用于区分“多训 3 epoch”和“损失项”的收益。
+
+**脚本**：
+
+```text
+scripts/finetune_boundary.py
+scripts/ablation/08_boundary/{control,edge,gradient,edge_gradient}.sh
+```
+
+---
+
+### R1/R2：robust / hard-example boundary loss
+
+**R1 BerHu**：
+
+```text
+L = MSE(all) + λ · mean(BerHu(pred-target)[edge])
+```
+
+BerHu：
+
+```text
+|d| <= c:  0.5·d²
+|d| >  c:  c·(|d| - 0.5c)
+```
+
+默认 `c=0.5m`，`λ=0.05`。
+
+**R2 top-k**：
+
+```text
+L = MSE(all) + λ · mean( top-5% boundary (pred-target)² )
+```
+
+每个 batch 只对边界误差最大的 5% 反传；默认 `λ=0.01`。
+
+代码：
+
+```text
+s2d/losses.py: MaskedRobustBoundaryLoss
+scripts/ablation/10_robust/{berhu,topk}.sh
+```
+
+---
+
+### E3a：全分辨率边缘残差头
+
+**结构**：
+
+```text
+D0 = 现有 coarse 输出（bilinear 到 228×304）
+E  = Sobel(gray(RGB))
+R  = Conv3x3( [RGB(3), D0(1), E(1)] → 16 → 1 )
+D  = D0 + R
+```
+
+**初始化**：
+
+- 最后一层 Conv 的 weight/bias 全部置 0；
+- 因此加载 checkpoint 后初始 `D = D0`，不会破坏原模型。
+
+**训练**：
+
+```text
+HEAD_ONLY_EPOCHS=1：冻结 backbone，只训 edge_head
+之后 2 epoch：head + backbone 联合微调
+lr=1e-4，batch=8
+```
+
+另跑 head-only 5 epoch，确认是否只是训练不足。
+
+代码：
+
+```text
+s2d/models/edge_head.py
+s2d/models/sparse2dense.py  # edge_head 分支
+scripts/finetune_edge.py
+scripts/ablation/09_edge/e3a.sh
+```
+
+---
+
+### E3b：高分辨率 decoder
+
+**结构**：
+
+```text
+decoder 输出 64×128×160
+→ extra_up = UpProjModule(64→32)
+→ 32×256×320
+→ conv3_hr 3×3 (32→1)
+→ bilinear 到 228×304
+```
+
+**初始化 / 训练**：
+
+- `extra_up` / `conv3_hr` 随机初始化；
+- 从最终 checkpoint 加载时只允许这两个前缀缺失；
+- `HEAD_ONLY_EPOCHS=0`，全模型低 lr 联合微调 3 epoch；
+- 结果 best epoch 是最后一轮，**没有收敛**。
+
+代码：
+
+```text
+s2d/models/sparse2dense.py  # high_res_head 分支
+s2d/config.py               # high_res_head
+scripts/finetune_edge.py    # --high-res-head
+scripts/ablation/09_edge/e3b.sh
+```
+
+---
+
+### E5a：CSPN-lite refiner
+
+**结构**：
+
+```text
+coarse depth
++ decoder feature（1×1 → 16）
++ sparse depth
++ sparse mask
+→ guidance 19→32→8 个邻域 affinity
+→ 3 步 3×3 传播
+→ refined depth
+```
+
+`preserve_sparse=True`，稀疏点作为 anchor；affinity 零初始化，初始接近 identity。
+
+**训练**：
+
+```text
+3 epoch refiner-only（冻结 backbone，refiner_lr=1e-3）
+5 epoch joint（joint_lr=1e-4）
+```
+
+control：同一最终 checkpoint 多训 5 epoch，不加 refiner。
+
+代码：
+
+```text
+s2d/models/enhancements.py: CSPNLite
+scripts/ablation/11_refiner/e5_refiner.sh
+scripts/ablation/11_refiner/e5_control.sh
+```
+
+---
+
+### 统一评价方式
+
+```text
+image RMSE       每图 RMSE 再平均
+boundary RMSE    GT Sobel 梯度 >= 0.5
+flat RMSE        其余有效像素
+outlier rate     边界像素 |pred-gt| > 0.1m 的比例
+```
+
+“5%”是工程验收阈值，不是领域标准：最终方案 3 seed std 约 0.0010，
+5% boundary 约 0.021，明显大于 seed 波动；即使放宽到 1–2%，
+E2/E3a/E5 仍不达标。
+
+---
+
 ## 1. E0：边界确实更差
 
 ### 1.1 top 10% vs 其余
@@ -33,6 +337,9 @@
 | boundary | 8.24% | 0.4239 | 0.0768 |
 | flat | 91.76% | 0.1034 | 0.0196 |
 | 倍数 | — | **4.10×** | 3.92× |
+
+边界像素只占 **8.24%**，但贡献了约 **60.1%** 的总平方误差；
+平坦像素占 91.76%，只贡献约 39.9%。
 
 逐图（threshold=0.5）：
 

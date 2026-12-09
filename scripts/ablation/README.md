@@ -19,7 +19,8 @@ ImageNet 归一化开 + Lighting 关 + MSE
 scripts/ablation/
 ├── _common.sh                       公共基线参数 / run_experiment
 ├── 00_baseline/
-│   └── baseline.sh
+│   ├── baseline.sh
+│   └── baseline_lr02.sh
 ├── 01_loss/
 │   ├── l1.sh
 │   ├── berhu.sh
@@ -93,7 +94,8 @@ scripts/ablation/
 
 | 脚本 | run 名 | 覆盖参数 | 作用 |
 |---|---|---|---|
-| `baseline.sh` | `ab_base` | 无 | 所有消融组的共同对照：upproj + 归一化 + no-Lighting + MSE |
+| `baseline.sh` | `ab_base` | 无 | 课程 baseline：upproj + 归一化 + no-Lighting + MSE，lr=0.01 |
+| `baseline_lr02.sh` | `ab_base_lr02` | `--lr 0.02` | baseline 结构 + lr=0.02，用于区分结构和学习率收益 |
 
 ### 01_loss
 
