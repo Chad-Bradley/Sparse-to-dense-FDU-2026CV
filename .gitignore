@@ -19,3 +19,10 @@ debug_sample.png
 # 编辑器
 .vscode/
 .idea/
+
+*.pdf
+*.png
+*.csv
+*.pptx
+*.zip
+*.json
