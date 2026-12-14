@@ -1,12 +1,13 @@
-"""Batch-1 ablation figures (V1-V4), no checkpoint required.
+"""Batch-1 ablation figures (V1-V6), no checkpoint required.
 
 Reads the canonical run table plus each run's config/metrics, then draws:
 
-    forest_single_factor      group-level strip plot: x = loss / augmentation /
-                              upsampling / invalid / network
+    forest_single_factor      categorical bar chart, one color per ablation group
     interaction_2x2x2         A (aug off) x B (sparse) x C (U-Net skips)
     seed_spread               per-seed RMSE, unstable configs highlighted
     validation_curves         2x2 aggregation: structure / lr / epochs / final
+    all_ablations             all 2x2x2 cells + lr/batch/epoch sensitivity
+    sensitivity               lr / batch size / epochs, three panels
 
 Usage (from the repo root):
 
@@ -244,14 +245,14 @@ def plot_forest(repo_root: Path, stats: dict, out_dir: Path) -> None:
         group_info.append((start, x - 1.0, section, color))
         x += 0.65  # gap between groups
 
-    fig, ax = plt.subplots(figsize=(13.6, 5.8))
-    fig.subplots_adjust(bottom=0.27, top=0.86, left=0.062, right=0.99)
+    fig, ax = plt.subplots(figsize=(14.5, 6.0))
+    fig.subplots_adjust(bottom=0.26, top=0.88, left=0.060, right=0.99)
 
     ax.bar(positions, values, width=0.78, color=colors, edgecolor="white",
            linewidth=0.7, zorder=2)
     for pos, value in zip(positions, values):
         ax.text(pos, value + 0.006, "{:.3f}".format(value), ha="center",
-                va="bottom", fontsize=6.8, color=INK, zorder=4)
+                va="bottom", fontsize=7.8, color=INK, zorder=4)
 
     # baseline reference line and separator
     ax.axhline(baseline, color=INK_2, linestyle="--", linewidth=1.0,
@@ -263,24 +264,18 @@ def plot_forest(repo_root: Path, stats: dict, out_dir: Path) -> None:
         ax.hlines(0.415, start + 0.05, end - 0.05, color=color,
                   linewidth=3.0, clip_on=False)
         ax.text((start + end) / 2.0, 0.422, section, ha="center",
-                va="bottom", fontsize=9.0, color=INK, clip_on=False)
+                va="bottom", fontsize=10.5, color=INK, clip_on=False)
 
     ax.set_xticks(positions)
-    ax.set_xticklabels(labels, rotation=30, ha="right", fontsize=6.8,
+    ax.set_xticklabels(labels, rotation=30, ha="right", fontsize=8.8,
                        rotation_mode="anchor")
     ax.set_xlim(-0.6, positions[-1] + 0.6)
     ax.set_ylim(0, 0.44)
-    ax.set_ylabel("val RMSE (m)")
+    ax.set_ylabel("val RMSE (m)", fontsize=10.5)
     ax.set_title("Single-factor ablations (absolute val RMSE, lr=0.01, "
-                 "15 epochs, 500 points)", loc="left")
+                 "15 epochs, 500 points)", loc="left", fontsize=13)
     style_axes(ax, grid_axis="y")
 
-    fig.text(
-        0.01, 0.012,
-        "Bars = best val RMSE (multi-seed configs use the 3-seed mean).  "
-        "Gradient / Normal loss omitted (RMSE ~2.95).\n"
-        "sparse is seed-unstable: mean 0.316, seeds 0.173 / 0.577 / 0.198.",
-        fontsize=6.8, color=INK_2)
     save(fig, out_dir / "ablation" / "forest_single_factor")
 
 
@@ -369,20 +364,18 @@ def plot_interaction(stats: dict, out_dir: Path) -> None:
 
 SEED_CONFIGS = [
     ("ab_base", "baseline"),
-    ("ab_aug_none", "A: no augmentation"),
-    ("ab_inv_sparse", "B: sparse"),
-    ("ab_struct_skip", "C: U-Net skips"),
-    ("ab_final_none_sparse", "A+B"),
-    ("ab_final_none_skip", "A+C"),
-    ("ab_final_aug_sparse_skip", "B+C"),
-    ("ab_final_none_sparse_skip", "A+B+C (lr=0.01)"),
-    ("ab_base_lr02", "baseline (lr=0.02)"),
-    ("ab_sens_lr02", "A+B+C (lr=0.02)"),
+    ("ab_aug_none", "no_aug"),
+    ("ab_inv_sparse", "sparse"),
+    ("ab_struct_skip", "U-Net"),
+    ("ab_final_none_sparse", "no_aug+sparse"),
+    ("ab_final_none_skip", "no_aug+U-Net"),
+    ("ab_final_aug_sparse_skip", "sparse+U-Net"),
+    ("ab_final_none_sparse_skip", "no_aug+sparse+U-Net"),
 ]
 
 
 def plot_seed_spread(stats: dict, rows: list, out_dir: Path) -> None:
-    fig, ax = plt.subplots(figsize=(9.0, 4.8))
+    fig, ax = plt.subplots(figsize=(9.8, 4.8))
     by_run = {row.run: row for row in rows}
     yticks, ylabels = [], []
     for i, (group, label) in enumerate(SEED_CONFIGS):
@@ -418,13 +411,13 @@ def plot_seed_spread(stats: dict, rows: list, out_dir: Path) -> None:
     ax.set_xticklabels(["0.15", "0.2", "0.3", "0.5", "0.7"])
     ax.minorticks_off()
     ax.set_xlabel("val RMSE per seed (log scale, lower is better)")
-    ax.set_title("Seed spread of the 2x2x2 cells", loc="left")
+    ax.set_title("Seed spread of the ablation cells", loc="left")
     style_axes(ax, grid_axis="x")
     handles = [
         plt.Line2D([], [], color=SERIES[0], marker="o", linestyle="none",
                    label="stable"),
         plt.Line2D([], [], color=STATUS["critical"], marker="X",
-                   linestyle="none", label="unstable (B, A+B)"),
+                   linestyle="none", label="unstable (sparse, no_aug+sparse)"),
         plt.Line2D([], [], color=INK, marker="|", linestyle="none",
                    markersize=12, label="mean"),
     ]
@@ -432,13 +425,13 @@ def plot_seed_spread(stats: dict, rows: list, out_dir: Path) -> None:
 
     # keep a wide left margin and draw the row labels left-aligned at one
     # common x coordinate (instead of matplotlib's default right alignment)
-    fig.subplots_adjust(left=0.18, right=0.98, top=0.90, bottom=0.14)
+    fig.subplots_adjust(left=0.26, right=0.98, top=0.90, bottom=0.14)
     fig.canvas.draw()
     for tick, label in zip(yticks, ylabels):
         y_disp = ax.transData.transform((0, tick))[1]
         y_fig = fig.transFigure.inverted().transform((0, y_disp))[1]
-        fig.text(0.012, y_fig, label, ha="left", va="center",
-                 fontsize=9, color=INK_2)
+        fig.text(0.06, y_fig, label, ha="left", va="center",
+                 fontsize=8.8, color=INK_2)
     save(fig, out_dir / "ablation" / "seed_spread")
 
     table = []
@@ -573,12 +566,153 @@ def _write_csv(path: Path, fields, rows) -> None:
         writer.writerows(rows)
 
 
+def plot_sensitivity(stats: dict, out_dir: Path) -> None:
+    """One large bar chart: baseline + learning-rate / epoch sensitivity."""
+    groups = [
+        ("Baseline", "#666666", [
+            ("baseline lr=0.01", "ab_base"),
+            ("baseline lr=0.02", "ab_base_lr02"),
+        ]),
+        ("Learning rate", SERIES[0], [
+            ("lr=0.005", "ab_sens_lr005"),
+            ("lr=0.01", "ab_final_none_sparse_skip"),
+            ("lr=0.02", "ab_sens_lr02"),
+        ]),
+        ("Epochs", SERIES[2], [
+            ("15 ep", "ab_final_none_sparse_skip"),
+            ("20 ep", "ab_sens_epochs20"),
+        ]),
+    ]
+
+    positions, values, labels, colors = [], [], [], []
+    group_info = []
+    x = 0.0
+    for title, color, points in groups:
+        start = x
+        for label, group in points:
+            if group not in stats:
+                continue
+            stat = stats[group]
+            positions.append(x)
+            labels.append(label)
+            values.append(stat["mean"])
+            colors.append(color)
+            x += 1.0
+        group_info.append((start, x - 1.0, title, color))
+        x += 0.75
+
+    fig, ax = plt.subplots(figsize=(15.5, 6.8))
+    fig.subplots_adjust(bottom=0.29, top=0.88, left=0.060, right=0.99)
+    ax.bar(positions, values, width=0.78, color=colors, edgecolor="white",
+           linewidth=0.7, zorder=2)
+    for pos, value in zip(positions, values):
+        ax.text(pos, value + 0.006, "{:.4f}".format(value),
+                ha="center", va="bottom", fontsize=9.2, color=INK, zorder=4)
+
+    ax.axhline(0.1450, color=INK_2, linestyle="--", linewidth=1.0,
+               alpha=0.45, zorder=1)
+    for start, end, title, color in group_info:
+        ax.hlines(0.215, start + 0.05, end - 0.05, color=color,
+                  linewidth=3.0, clip_on=False)
+        ax.text((start + end) / 2.0, 0.222, title, ha="center",
+                va="bottom", fontsize=12.0, color=INK, clip_on=False)
+
+    ax.set_xticks(positions)
+    ax.set_xticklabels(labels, rotation=30, ha="right", fontsize=11.0,
+                       rotation_mode="anchor")
+    ax.set_xlim(-0.6, positions[-1] + 0.6)
+    ax.set_ylim(0, 0.24)
+    ax.set_ylabel("val RMSE (m)", fontsize=12.0)
+    ax.set_title("Parameter sensitivity (absolute val RMSE)",
+                 loc="left", fontsize=14.5)
+    style_axes(ax, grid_axis="y")
+    save(fig, out_dir / "ablation" / "sensitivity")
+
+
+def plot_all_ablations(stats: dict, out_dir: Path) -> None:
+    """One horizontal bar chart with every ablation run, including sensitivity."""
+    items = [
+        ("baseline", "ab_base", "baseline", False),
+        ("no_aug", "ab_aug_none", "single", False),
+        ("sparse (unstable)", "ab_inv_sparse", "single", True),
+        ("U-Net", "ab_struct_skip", "single", False),
+        ("no_aug+sparse (unstable)", "ab_final_none_sparse", "combo", True),
+        ("no_aug+U-Net", "ab_final_none_skip", "combo", False),
+        ("sparse+U-Net", "ab_final_aug_sparse_skip", "combo", False),
+        ("no_aug+sparse+U-Net (lr=0.01)",
+         "ab_final_none_sparse_skip", "combo", False),
+        ("no_aug+sparse+U-Net (lr=0.005)", "ab_sens_lr005", "sensitivity", False),
+        ("no_aug+sparse+U-Net (batch=16, lr=0.01)",
+         "ab_sens_batch16", "sensitivity", False),
+        ("no_aug+sparse+U-Net (20 ep, lr=0.01)",
+         "ab_sens_epochs20", "sensitivity", False),
+        ("no_aug+sparse+U-Net (lr=0.02, final)",
+         "ab_sens_lr02", "final", False),
+    ]
+    colors = {
+        "baseline": "#666666",
+        "single": "#9dc8f7",
+        "combo": "#519ced",
+        "sensitivity": "#f47230",
+        "final": "#0e3d7e",
+    }
+
+    data = []
+    for label, group, category, unstable in items:
+        if group not in stats:
+            continue
+        value = stats[group]["mean"]
+        data.append((value, label, category, unstable))
+    data.sort(key=lambda row: row[0])  # best at the top after invert
+
+    fig, ax = plt.subplots(figsize=(11.5, 6.4))
+    fig.subplots_adjust(left=0.36, right=0.98, top=0.90, bottom=0.10)
+    y = np.arange(len(data))
+    values = [row[0] for row in data]
+    for yi, (value, label, category, unstable) in zip(y, data):
+        ax.barh(yi, value, height=0.62, color=colors[category],
+                edgecolor=STATUS["critical"] if unstable else "white",
+                linewidth=0.8 if unstable else 0.7,
+                hatch="///" if unstable else None, zorder=2)
+        ax.text(value + 0.004, yi, "{:.4f}".format(value),
+                va="center", ha="left", fontsize=8.5, color=INK)
+    ax.set_yticks(y)
+    ax.set_yticklabels([])
+    ax.invert_yaxis()
+    ax.set_xlim(0, 0.42)
+    ax.set_xlabel("image RMSE (m)", fontsize=10)
+    ax.set_title("All ablation experiments (image RMSE, lower is better)",
+                 loc="left", fontsize=13)
+    style_axes(ax, grid_axis="x")
+
+    handles = [
+        plt.Rectangle((0, 0), 1, 1, color=colors[key], label=label)
+        for key, label in [
+            ("baseline", "baseline"),
+            ("single", "single factor"),
+            ("combo", "combination"),
+            ("sensitivity", "sensitivity"),
+            ("final", "final"),
+        ]
+    ]
+    ax.legend(handles=handles, loc="upper right")
+
+    fig.canvas.draw()
+    for yi, (value, label, category, unstable) in zip(y, data):
+        y_disp = ax.transData.transform((0, yi))[1]
+        y_fig = fig.transFigure.inverted().transform((0, y_disp))[1]
+        fig.text(0.08, y_fig, label, ha="left", va="center",
+                 fontsize=8.5, color=INK_2)
+    save(fig, out_dir / "ablation" / "all_ablations")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Batch-1 ablation figures")
     parser.add_argument("--root", default="runs/results")
     parser.add_argument("--out", default=str(DEFAULT_OUT))
-    parser.add_argument("--only", nargs="*", default=["v1", "v2", "v3", "v4"],
-                        choices=["v1", "v2", "v3", "v4"])
+    parser.add_argument("--only", nargs="*",
+                        default=["v1", "v2", "v3", "v4", "v5", "v6"],
+                        choices=["v1", "v2", "v3", "v4", "v5", "v6"])
     args = parser.parse_args(argv)
 
     apply_style()
@@ -606,6 +740,12 @@ def main(argv=None):
     if "v4" in wanted:
         plot_curves(root, rows, out_dir)
         print("V4 curves        -> {}".format(out_dir / "curves"))
+    if "v5" in wanted:
+        plot_all_ablations(stats, out_dir)
+        print("V5 all ablations -> {}".format(out_dir / "ablation"))
+    if "v6" in wanted:
+        plot_sensitivity(stats, out_dir)
+        print("V6 sensitivity   -> {}".format(out_dir / "ablation"))
     return 0
 
 

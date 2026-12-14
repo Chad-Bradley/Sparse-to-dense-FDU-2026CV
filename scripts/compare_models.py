@@ -29,7 +29,7 @@ local mirror uses ``runs/results``.
       --top 3 --median 1 --best 1 \
       --figures v10 v11 --output-dir figures/qualitative
 
-The report's six-panel grid (baseline .01 / .02, none, sparse, skip, final .02)
+The report's six-panel grid (baseline 0.01 / 0.02, none, sparse, skip, final .02)
 is wired in ``scripts/run_compare_models.sh``; it passes ``--v10-layout grid``.
 
 Add ``--figures v12 v13`` later; V12 auto-selects a checkpoint whose config has

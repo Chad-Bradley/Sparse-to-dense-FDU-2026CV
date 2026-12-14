@@ -38,37 +38,56 @@ def _agg(rows, group):
     return float(np.mean(vals)), float(np.std(vals, ddof=1)), len(vals)
 
 
+def _metric(rows, group, key):
+    vals = [float(row[key]) for row in rows if row["group"] == group]
+    return float(np.mean(vals)), float(np.std(vals, ddof=1))
+
+
 def make_bar_chart():
     rows = _read_master()
     specs = [
         ("ab_base", "baseline\nlr=0.01", "#9dc8f7"),
         ("ab_base_lr02", "baseline\nlr=0.02", "#519ced"),
-        ("ab_sens_lr02", "A+B+C\nlr=0.02", "#0e3d7e"),
+        ("ab_sens_lr02", "MaskSkip-S2D\nlr=0.02", "#0e3d7e"),
     ]
-    values, errors, labels, colors = [], [], [], []
-    for group, label, color in specs:
-        mean, std, _ = _agg(rows, group)
-        values.append(mean)
-        errors.append(std)
-        labels.append(label)
-        colors.append(color)
+    metrics = [
+        ("rmse", "image RMSE (m)  -  lower is better",
+         (0.0, 0.21), 0.0, 0.008),
+        ("absrel", "AbsRel  -  lower is better",
+         (0.0, 0.05), 0.0, 0.002),
+        ("delta1", "δ1  -  higher is better",
+         (0.97, 1.0), 0.97, 0.0008),
+    ]
 
-    fig, ax = plt.subplots(figsize=(7.6, 5.0))
-    x = np.arange(len(values))
-    bars = ax.bar(x, values, width=0.56, color=colors, edgecolor="white",
-                  linewidth=1.0, zorder=2)
-    ax.errorbar(x, values, yerr=errors, fmt="none", ecolor=INK,
-                elinewidth=1.4, capsize=4, zorder=3)
-    for xi, value, err in zip(x, values, errors):
-        ax.text(xi, value + err + 0.006, "{:.4f}".format(value),
-                ha="center", va="bottom", fontsize=10, color=INK)
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.2))
+    x = np.arange(len(specs))
+    colors = [spec[2] for spec in specs]
+    labels = [spec[1] for spec in specs]
 
-    ax.set_xticks(x)
-    ax.set_xticklabels(labels, fontsize=9)
-    ax.set_ylabel("image RMSE (m)  -  lower is better")
-    ax.set_ylim(0, 0.21)
-    ax.set_title("Final vs baseline (3 seeds, mean ± std)", loc="left")
-    style_axes(ax)
+    for ax, (key, ylabel, ylim, bottom, offset) in zip(axes, metrics):
+        means, errs = [], []
+        for group, _, _ in specs:
+            mean, std = _metric(rows, group, key)
+            means.append(mean)
+            errs.append(std)
+        means = np.array(means)
+        errs = np.array(errs)
+        ax.bar(x, means - bottom, bottom=bottom, width=0.56,
+               color=colors, edgecolor="white", linewidth=1.0, zorder=2)
+        ax.errorbar(x, means, yerr=errs, fmt="none", ecolor=INK,
+                    elinewidth=1.3, capsize=3, zorder=3)
+        for xi, value, err in zip(x, means, errs):
+            ax.text(xi, value + err + offset, "{:.4f}".format(value),
+                    ha="center", va="bottom", fontsize=9, color=INK)
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels, fontsize=8)
+        ax.set_ylim(*ylim)
+        ax.set_ylabel(ylabel, fontsize=9, color=INK_2)
+        style_axes(ax)
+
+    axes[2].set_yticks([0.97, 0.98, 0.99, 1.0])
+    axes[2].set_yticklabels(["0.97", "0.98", "0.99", "1.00"])
+
     fig.tight_layout()
     save(fig, OUT / "baseline_vs_final")
 
