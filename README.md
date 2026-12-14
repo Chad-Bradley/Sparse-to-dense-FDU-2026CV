@@ -1,11 +1,13 @@
 # s2d_baseline
 
-Sparse-to-Dense（NYU Depth V2）复现与实验代码。本仓库在基线上融合了四部分工作：
+Sparse-to-Dense（NYU Depth V2）复现与实验代码。本仓库在基线上完成了以下工作：
 
 - **基线**：ResNet + 反卷积/UpProj 解码器，严格 N 点稀疏采样，image / pixel 两套指标口径；
 - **dev2（TASK2）**：上采样方式消融（`--learned-upsample`）与无效深度处理消融（`--invalid-mode`）；
 - **dev3**：多种损失函数（BerHu / Gradient / Normal / Log / Scale-Invariant）与数据增强（多采样器、深度噪声、随机平移）；
-- **network-ablation**：多尺度上下文、U-Net 跳连、CSPN-lite 精炼与分阶段训练。
+- **network-ablation**：多尺度上下文、U-Net 跳连、CSPN-lite 精炼与分阶段训练；
+- **最终方案 MaskSkip-S2D**：关闭全部训练增广（None）+ sparse 无效点前端 + 4 级 U-Net skips + lr=0.02；
+- **边界分析与可视化**：边界/平坦误差分桶、误差尾部、guided filter / 损失 / 结构模块尝试，以及定性对比。
 
 默认关闭所有结构改进，行为与原始 baseline 一致，旧 checkpoint 可以严格加载。
 全部实验选项（基线、损失、增强、上采样、无效点、结构改进）的汇总见
@@ -22,6 +24,44 @@ TASK2 的说明见 [TASK2.md](TASK2.md)；
 
 > 说明：旧文档中引用的 `DESIGN.md`、`FORMULAS.md` 不包含在本仓库里；
 > 指标口径见下文与 `s2d/metrics.py` 的 docstring。
+
+## 最终方案：MaskSkip-S2D
+
+MaskSkip-S2D 是以下四项的组合（训练协议：SGD momentum 0.9、weight decay 1e-4、
+batch 8、15 epoch、lr step 5 / gamma 0.1、grad clip 1.0、500 uniform points、masked MSE）：
+
+- **None（关闭全部训练增广）**：
+  `--no-geometric-aug --color-jitter 0 --translate-px 0 --lighting-std 0`；
+- **sparse 无效点前端**：
+  `--invalid-mode sparse`，mask-aware SparseConv（1→16→1）+ mask 传播，
+  输出 `[RGB, sparse feature, mask]` 5 通道；
+- **U-Net skips**：
+  `--unet-skips`，encoder 到 decoder 的 4 级跳连
+  （1×1 Conv + bilinear resize → concat → 3×3 Conv + BN + ReLU）；
+- **lr = 0.02**。
+
+服务器上对应的 run 目录为 `runs/results/ab_sens_lr02_sd{0,1,2}`。
+等价的直接训练命令（按需加 `--data-root` / `--out-dir`）：
+
+```bash
+python -m scripts.train \
+  --arch resnet50 --decoder upproj --modality rgbd \
+  --num-samples 500 --criterion mse --epochs 15 --batch-size 8 --lr 0.02 \
+  --invalid-mode sparse --unet-skips \
+  --no-geometric-aug --color-jitter 0 --translate-px 0 --lighting-std 0 \
+  --clip-grad-norm 1.0 --seed 0 --val-sampling-seed 0
+```
+
+## 边界分析与可视化
+
+- 边界/纹理分桶、误差尾部、逐图失败分布：
+  `scripts/analyze.py`、`scripts/plot_analysis.py`；
+- 边界方法对比（guided filter、损失重加权、鲁棒损失、结构模块）：
+  `scripts/eval_guided_filter.py`、`scripts/finetune_boundary.py`、
+  `scripts/finetune_edge.py`、`scripts/plot_boundary_abs.py`、
+  `scripts/plot_boundary_methods.py`；
+- 多模型定性对比（5×9 总览、signed error、residual、edge distance、boundary overlay）：
+  `scripts/compare_models.py`、`scripts/run_compare_models.sh`。
 
 ## 目录结构
 
@@ -40,6 +80,16 @@ s2d_baseline/
 ├── METHODS_AND_SCHEMES_2026-12-08.md  具体方案说明
 ├── requirements.txt          Python 依赖（torch 需按平台单独安装）
 ├── train.sh                  训练启动脚本（conda + GPU + 日志）
+├── figures/                  图表与数据表
+│   ├── ablation/             单因子消融、seed spread、all-ablations、敏感性
+│   ├── analysis/             边界/纹理分桶、阈值扫描、误差尾部、失败分布
+│   ├── boundary/             边界方法对比与 dumbbell 图
+│   ├── curves/               验证曲线
+│   ├── final_combo/          2×2×2 交互图
+│   ├── per_image/            逐图失败分布
+│   ├── ppt/                  PPT 用图与预览
+│   ├── qualitative/          多模型定性对比、signed/residual/edge distance
+│   └── tables/               绘图用 CSV 数据表
 ├── s2d/
 │   ├── config.py             配置 dataclass（含 model_kwargs 统一映射）
 │   ├── utils.py              种子 / JSON / 运行环境快照
@@ -64,12 +114,27 @@ s2d_baseline/
 ├── scripts/
 │   ├── train.py              训练入口
 │   ├── evaluate.py           指标 + 四联图 + 误差图
-│   ├── analyze.py            边界 / 纹理分桶
+│   ├── analyze.py            边界 / 纹理分桶与误差尾部统计
 │   ├── ablate.py             network-ablation 实验矩阵
 │   ├── task2.py              TASK2 实验矩阵（24 组）
 │   ├── ablation/             消融脚本（每部分一个子目录，每个实验一个 bash）
 │   ├── summarize_runs.py     汇总已完成 run（CSV / Markdown）
 │   ├── plot_curves.py        训练/验证曲线
+│   ├── plot_ablation_summary.py  单因子消融、seed spread、all-ablations、敏感性图
+│   ├── plot_analysis.py      边界分桶、阈值扫描、误差尾部、逐图失败图
+│   ├── plot_boundary_abs.py  边界/平坦绝对 RMSE 分法对比图
+│   ├── plot_boundary_methods.py  边界方法 dumbbell 图
+│   ├── compare_models.py     多模型定性对比与 per-image 指标
+│   ├── run_compare_models.sh 服务器端 6 模型定性对比包装脚本
+│   ├── finetune_boundary.py  边界微调实验（E2/R1/R2/E3a/E3b）
+│   ├── finetune_edge.py      边缘残差头微调
+│   ├── eval_guided_filter.py guided filter 后处理实验
+│   ├── make_ppt_figures.py   PPT 主结果/架构图
+│   ├── make_simple_architecture.py  论文原图上的修改标注
+│   ├── make_ppt.py           早期 16:9 PPT 生成（旧 11 页布局）
+│   ├── update_ppt_formulas.py    在 PPTX 上补公式卡/页码/总结页
+│   ├── _plot_style.py        统一色板与保存函数
+│   ├── _compare_plot.py      定性对比图渲染函数
 │   └── debug_sample.py       单样本数据自检
 └── tests/                    单元测试
 ```
@@ -294,6 +359,10 @@ _{invalid_mode}[_learned][_sp{sparsifier}][_dn{depth_noise_std}][_tp{translate_p
 └── analysis/
     └── <split>/<checkpoint名>/
         ├── boundary.csv
+        ├── boundary_summary.json
+        ├── boundary_thresholds.csv
+        ├── boundary_per_image.csv
+        ├── boundary_error_distribution.json
         └── texture.csv
 ```
 
@@ -318,6 +387,13 @@ python -m scripts.evaluate --checkpoint runs/<run>/joint_best.pth.tar \
 
 # 边界 / 无纹理分桶（默认写到 <run>/analysis/val/<checkpoint名>/）
 python -m scripts.analyze --checkpoint runs/<run>/best.pth.tar --bins 4 --stride 8
+
+# 最终方案使用的边界分析（阈值 0.5、10 桶、误差分位数与 top-k）
+python -m scripts.analyze --checkpoint runs/<run>/best.pth.tar --bins 10 \
+  --boundary-threshold 0.5 \
+  --boundary-thresholds 0.01,0.02,0.05,0.1,0.2,0.5,1.0 \
+  --error-percentiles 50,90,95,99,99.9 \
+  --error-topk 0.001,0.005,0.01,0.05
 
 # 单样本数据自检
 python -m scripts.debug_sample --split val --index 0 --modality rgbd --num-samples 500
@@ -346,6 +422,10 @@ python -m scripts.debug_sample --split val --index 0 --modality rgbd --num-sampl
 | `--output-dir` | `<checkpoint 目录>/analysis/<split>/<checkpoint名>` | 输出目录 |
 | `--bins` | `4` | 分桶数 |
 | `--stride` | `8` | 每 N 个有效像素取 1 个；1 = 全量 |
+| `--boundary-threshold` | `0.05` | 主边界阈值（GT Sobel 梯度）；边界实验用 `0.5` |
+| `--boundary-thresholds` | `0.01,0.02,0.05,0.1,0.2` | 阈值扫描列表 |
+| `--error-percentiles` | `50,90,95,99,99.9` | 边界绝对误差分位数 |
+| `--error-topk` | `0.001,0.005,0.01,0.05` | 边界误差 top-k 平方误差占比 |
 | `--workers` | `4` | DataLoader worker 数 |
 | `--device` | `cuda` | 计算设备 |
 
